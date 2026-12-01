@@ -31,8 +31,14 @@ currencies. The compact grid shows up to three rows and scrolls for more.
 Arrow keys move the selection while search keeps focus. Emoji names appear
 beneath the grid for the selected result. Press Enter or double-click to insert.
 Use **Shift+Enter** to copy. **Copy instead** appears when insertion is unavailable.
+With an empty search, previous choices appear first. **Alt+T** switches between
+most recent and most used in both pickers and keeps the current selection.
+Most recent is the default. The sort preference and learning survive restarts.
+
 For a standalone copy-only picker, run
 `gjs -m build-linux/gnome-extension/picker.js` with optional mode `letters`.
+When another picker owns the profile, the standalone picker displays a profile
+notice and keeps its choices in memory.
 
 If the picker reports an incomplete installation, rebuild and reinstall the ZIP
 from the package target above. The bundle includes the executable search helper,
@@ -55,14 +61,20 @@ Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
 Enabling the extension starts one resident GTK4/libadwaita picker and one
 local C++ search helper. The helper loads the catalog and intent phrases once
 and keeps the normalized search data in memory. It serves both picker modes
-over pipes using `SwashMojiCore`. The picker caches the initial results for
-both modes and reuses the undecorated window, search field and virtualized grid.
-Dismissal hides the window and the next activation resets its query and
-selection. Each activation still has its own single-use request that expires
-after 90 seconds. The extension verifies the sender's process and request ID
-and checks the payload before restoring focus. Display names use the default
-English and Norwegian preferences. Profile access, learning and persistent
-settings are later milestones.
+over pipes using `SwashMojiCore`. The picker reuses the undecorated window,
+search field and virtualized grid. Dismissal hides the window. Each activation
+resets the query, takes a fresh ranking snapshot and selects the first result.
+The single-use request expires after 90 seconds. The extension verifies the
+sender's process and request ID and checks the payload before restoring focus.
+
+The helper uses the shared version 9 profile at
+`${XDG_DATA_HOME:-$HOME/.local/share}/SwashMoji/profile.tsv`. It holds an
+exclusive lock on the profile directory and uses the shared atomic save and
+backup recovery. It records choices after Shell acknowledges submission or the
+picker successfully claims the clipboard. Emoji search learns the complete
+normalized query within each match class. Letter counts and recency are stored
+separately. New choices take effect on the next activation. See
+[learning rules](docs/learning.md) and [profile format](docs/profile-format.md).
 
 ## Verify with a GTK text field
 
@@ -248,6 +260,6 @@ reference session.
 
 ## Next milestone
 
-Connect the picker to isolated profile storage and session ranking snapshots.
-Keep the verified GNOME Wayland activation, insertion and explicit-copy behavior
-throughout the frontend work.
+Continue desktop acceptance of profile-backed ranking, and add Linux settings
+and vocabulary controls. Keep the verified GNOME Wayland activation, insertion
+and explicit-copy behavior throughout the frontend work.

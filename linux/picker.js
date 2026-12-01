@@ -117,8 +117,14 @@ app.connect('activate', () => {
     recovery.append(copy);
     content.append(recovery);
 
-    const modes = resident ? ['emoji', 'letters'] : [standaloneMode];
-    const defaults = new Map();
+    const notice = new Gtk.Label({wrap: true, xalign: 0, max_width_chars: 1, visible: false});
+    notice.add_css_class('caption');
+    content.append(notice);
+
+    const commands = [];
+    let profileNotice = '';
+    let sortNotice = '';
+    let sortTimer = 0;
     const noResults = [];
     let session = null;
     let shown = noResults;
@@ -126,10 +132,11 @@ app.connect('activate', () => {
     let insertionError;
     let running = false;
     let wanted = null;
+    let latestSearch = null;
+    let stopping = false;
     let process;
     let output;
     let searchFailure;
-    const cancellable = new Gio.Cancellable();
     const encoder = new TextEncoder();
 
     function updateName() {
@@ -152,14 +159,32 @@ app.connect('activate', () => {
         copy.set_visible(true);
     }
 
-    function setResults(results, complete) {
+    function updateNotice() {
+        if (!session)
+            return;
+        const label = profileNotice || sortNotice;
+        notice.set_label(label);
+        notice.set_visible(Boolean(label));
+    }
+
+    function clearSortNotice() {
+        if (sortTimer)
+            GLib.source_remove(sortTimer);
+        sortTimer = 0;
+        sortNotice = '';
+    }
+
+    function setResults(results, complete, preserveSelection = false) {
+        const previous = preserveSelection ? shown[selection.get_selected()] : null;
         if (shown !== results) {
             shown = results;
             model.splice(0, model.get_n_items(), results.map(result => result.text));
         }
         if (results.length > 0) {
-            selection.set_selected(0);
-            list.scroll_to(0, 0, null);
+            const index = previous ? results.findIndex(result =>
+                result.kind === previous.kind && result.id === previous.id) : 0;
+            selection.set_selected(Math.max(0, index));
+            list.scroll_to(Math.max(0, index), 0, null);
         }
         scroll.set_min_content_height(cellSize * Math.min(maxRows, Math.ceil(results.length / columns)));
         scroll.set_visible(results.length > 0);
@@ -177,55 +202,50 @@ app.connect('activate', () => {
     }
 
     function searchError(error, description = 'Could not load the SwashMoji catalog.') {
-        if (cancellable.is_cancelled())
-            return;
         console.error(error);
-        process?.force_exit();
-        process = null;
+        if (process) {
+            process.force_exit();
+            process = null;
+            app.release();
+        }
+        commands.length = 0;
         searchFailure = description;
         showSearchError();
     }
 
-    function pumpSearch() {
+    function pump() {
         if (running || !process)
             return;
-        const warmMode = modes.find(mode => !defaults.has(mode));
-        const job = wanted ?? (warmMode && {mode: warmMode, query: ''});
-        if (!job)
+        // Preserve the order of session changes and saves. Only searches may be coalesced.
+        const job = commands.shift() ?? wanted;
+        if (!job) {
+            if (stopping) {
+                process.get_stdin_pipe().close(null);
+                process = null;
+                app.release();
+            }
             return;
-        wanted = null;
+        }
+        if (job === wanted)
+            wanted = null;
         running = true;
-        const {mode, query} = job;
         const input = process.get_stdin_pipe();
-        const line = `${mode}\t${query.replace(/[\r\n]/g, ' ')}\n`;
-        input.write_all_async(encoder.encode(line), GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+        const line = `${job.line}\n`;
+        input.write_all_async(encoder.encode(line), GLib.PRIORITY_DEFAULT, null, (stream, result) => {
             try {
                 stream.write_all_finish(result);
             } catch (error) {
                 searchError(error);
                 return;
             }
-            output.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (reader, readResult) => {
+            output.read_line_async(GLib.PRIORITY_DEFAULT, null, (reader, readResult) => {
                 running = false;
                 try {
                     const [response] = reader.read_line_finish_utf8(readResult);
                     if (response === null)
                         throw new Error('Catalog helper exited');
-                    const fields = response ? response.split('\t') : [];
-                    const results = [];
-                    for (let index = 0; index + 1 < fields.length; index += 2) {
-                        const [text, name] = [fields[index], fields[index + 1]];
-                        if (validPayload(mode, text))
-                            results.push({text, name});
-                    }
-                    if (!query)
-                        defaults.set(mode, results);
-                    if (session?.mode === mode && entry.get_text() === query) {
-                        if (wanted?.mode === mode && wanted.query === query)
-                            wanted = null;
-                        setResults(results, true);
-                    }
-                    pumpSearch();
+                    job.receive(response);
+                    pump();
                 } catch (error) {
                     searchError(error);
                 }
@@ -233,7 +253,12 @@ app.connect('activate', () => {
         });
     }
 
-    function search() {
+    function updateProfileNotice(response) {
+        profileNotice = response;
+        updateNotice();
+    }
+
+    function search(preserveSelection = false) {
         if (!session)
             return;
         if (searchFailure) {
@@ -241,36 +266,100 @@ app.connect('activate', () => {
             return;
         }
         const {mode} = session;
-        const query = entry.get_text();
-        const cached = !query ? defaults.get(mode) : undefined;
-        wanted = cached ? null : {mode, query};
-        setResults(cached ?? noResults, Boolean(cached));
-        pumpSearch();
+        const query = entry.get_text().replace(/[\r\n]/g, ' ');
+        const job = {
+            line: `search\t${query}`,
+            receive(response) {
+                if (job !== latestSearch)
+                    return;
+                const fields = response ? response.split('\t') : [];
+                const results = [];
+                for (let index = 0; index + 3 < fields.length; index += 4) {
+                    const [kind, id, text, name] = fields.slice(index, index + 4);
+                    if (validPayload(mode, text))
+                        results.push({kind, id, text, name, query});
+                }
+                setResults(results, true, preserveSelection);
+            },
+        };
+        latestSearch = wanted = job;
+        if (!preserveSelection)
+            setResults(noResults, false);
+        pump();
     }
 
-    entry.connect('changed', search);
+    function toggleSort() {
+        if (!session || pending || !process)
+            return;
+        const requested = session;
+        commands.push({
+            line: 'sort',
+            receive(response) {
+                const [mode, diagnostic] = response.split('\t');
+                updateProfileNotice(diagnostic);
+                if (session !== requested)
+                    return;
+                clearSortNotice();
+                sortNotice = mode === 'usage' ? 'Most used' : 'Most recent';
+                updateNotice();
+                sortTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
+                    sortTimer = 0;
+                    sortNotice = '';
+                    updateNotice();
+                    return GLib.SOURCE_REMOVE;
+                });
+            },
+        });
+        search(true);
+    }
+
+    function remember(mode, result) {
+        if (!process)
+            return;
+        const {kind, id, query} = result;
+        commands.push({
+            line: `record\t${mode}\t${kind}\t${id}\t${query}`,
+            receive(diagnostic) {
+                if (diagnostic && !session && !resident)
+                    console.warn(diagnostic);
+                updateProfileNotice(diagnostic);
+            },
+        });
+        pump();
+    }
+
+    entry.connect('changed', () => search());
 
     function dismiss() {
         session = null;
-        wanted = null;
+        latestSearch = wanted = null;
+        clearSortNotice();
         if (resident)
             window.set_visible(false);
         else
             window.close();
     }
 
-    function shutdown() {
+    function stopHelper() {
         session = null;
-        cancellable.cancel();
-        process?.force_exit();
-        process = null;
+        latestSearch = wanted = null;
+        clearSortNotice();
+        stopping = true;
+        pump();
+    }
+
+    function shutdown() {
+        stopHelper();
         window.destroy();
-        if (resident)
-            app.release();
+        app.release();
     }
 
     function open(mode, id, copyOnly) {
         session = {mode, id};
+        clearSortNotice();
+        updateNotice();
+        if (process)
+            commands.push({line: `open	${mode}`, receive: updateProfileNotice});
         pending = false;
         insertionError = undefined;
         entry.set_sensitive(true);
@@ -291,11 +380,11 @@ app.connect('activate', () => {
     }
 
     function copySelection() {
-        const text = shown[selection.get_selected()]?.text;
-        if (pending || !text)
+        const result = shown[selection.get_selected()];
+        if (!session || pending || !result)
             return;
         const clipboard = window.get_clipboard();
-        const provider = Gdk.ContentProvider.new_for_value(text);
+        const provider = Gdk.ContentProvider.new_for_value(result.text);
         if (!clipboard.set_content(provider)) {
             showMessage('Could not copy the selection.');
             return;
@@ -310,12 +399,13 @@ app.connect('activate', () => {
             clipboard.disconnect(changed);
             app.release();
         });
+        remember(session.mode, result);
         dismiss();
     }
 
     function activateSelection() {
-        const text = shown[selection.get_selected()]?.text;
-        if (!session || pending || !text || insertionError)
+        const choice = shown[selection.get_selected()];
+        if (!session || pending || !choice || insertionError)
             return;
         if (!service) {
             copySelection();
@@ -327,7 +417,7 @@ app.connect('activate', () => {
         list.set_sensitive(false);
         copy.set_sensitive(false);
         Gio.DBus.session.call(service, PATH, INTERFACE, 'Submit',
-            new GLib.Variant('(ss)', [requested.id, text]), new GLib.VariantType('(s)'),
+            new GLib.Variant('(ss)', [requested.id, choice.text]), new GLib.VariantType('(s)'),
             Gio.DBusCallFlags.NO_AUTO_START, 3000, null, (bus, result) => {
                 let status;
                 try {
@@ -335,6 +425,8 @@ app.connect('activate', () => {
                 } catch {
                     status = 'unknown';
                 }
+                if (status === 'submitted')
+                    remember(requested.mode, choice);
                 if (requested !== session)
                     return;
                 pending = false;
@@ -364,8 +456,7 @@ app.connect('activate', () => {
             dismiss();
             return true;
         }
-        cancellable.cancel();
-        process?.force_exit();
+        stopHelper();
         return false;
     });
 
@@ -375,6 +466,11 @@ app.connect('activate', () => {
         if (key === Gdk.KEY_Escape) {
             if (!pending)
                 dismiss();
+            return true;
+        }
+        const modifiers = state & Gtk.accelerator_get_default_mod_mask();
+        if ((key === Gdk.KEY_t || key === Gdk.KEY_T) && modifiers === Gdk.ModifierType.ALT_MASK) {
+            toggleSort();
             return true;
         }
         if (key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) {
@@ -417,10 +513,12 @@ app.connect('activate', () => {
             searchError(`SwashMoji package is missing: ${missing.join(', ')}`,
                 'This SwashMoji installation is incomplete. Reinstall the complete extension package.');
         } else {
-            process = Gio.Subprocess.new([directory.get_child(files[0]).get_path(), directory.get_path()],
+            const profileDirectory = GLib.build_filenamev([GLib.get_user_data_dir(), 'SwashMoji']);
+            process = Gio.Subprocess.new(
+                [directory.get_child(files[0]).get_path(), directory.get_path(), profileDirectory],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
+            app.hold();
             output = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
-            pumpSearch();
         }
     } catch (error) {
         searchError(error);
@@ -432,7 +530,7 @@ app.connect('activate', () => {
             base_stream: new GioUnix.InputStream({fd: 0, close_fd: false}),
         });
         function readCommand() {
-            control.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+            control.read_line_async(GLib.PRIORITY_DEFAULT, null, (stream, result) => {
                 let line;
                 try {
                     [line] = stream.read_line_finish_utf8(result);

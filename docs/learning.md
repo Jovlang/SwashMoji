@@ -34,6 +34,13 @@ Explicit edits to aliases, favorites and sort/learning settings take effect
 immediately.
 Opening the vocabulary dialog preserves the original external insertion target.
 
+The GNOME picker uses the same ranking and recording functions for emoji and
+letter variants. Alt+T updates the sort mode from the current snapshot and
+retains the selected result. GNOME Shell acknowledges submission, and GTK
+reports whether it successfully claimed the clipboard for explicit copying.
+Each successful outcome records one choice in the Linux profile. See
+[Linux picker usage and verification](../LINUX.md#gnome-wayland-picker).
+
 ## Favorites and families
 
 Use `Alt+P` or the result context menu to pin/unpin the selection. Up to ten pins

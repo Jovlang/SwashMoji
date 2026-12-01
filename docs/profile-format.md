@@ -1,8 +1,11 @@
 # Local profile format
 
-The Windows runtime uses `%LOCALAPPDATA%\SwashMoji\profile.tsv`. The Linux core
-accepts an explicit directory and uses the same UTF-8 format and UTF-16 field
-limits. All profile tests pass isolated directories.
+The Windows runtime uses `%LOCALAPPDATA%\SwashMoji\profile.tsv`. The GNOME
+picker uses `$XDG_DATA_HOME/SwashMoji/profile.tsv`, falling back to
+`~/.local/share/SwashMoji/profile.tsv`. Both use the same UTF-8 format and UTF-16
+field limits. The GNOME helper locks the profile directory before loading or
+saving. If another helper holds the lock, the picker can browse and retain
+choices in memory for that process. All profile tests pass isolated directories.
 
 ## Version 9
 
