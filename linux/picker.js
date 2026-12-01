@@ -22,6 +22,10 @@ const errors = {
     unknown: 'Check the destination before pasting. The insertion outcome is unknown.',
 };
 
+const columns = 10;
+const maxRows = 3;
+const cellSize = 34;
+
 const app = new Adw.Application({
     application_id: 'org.swashmoji.Picker',
     flags: Gio.ApplicationFlags.NON_UNIQUE,
@@ -29,42 +33,89 @@ const app = new Adw.Application({
 
 app.connect('activate', () => {
     const content = new Gtk.Box({
-        orientation: Gtk.Orientation.VERTICAL, spacing: 12,
-        margin_top: 16, margin_bottom: 16, margin_start: 16, margin_end: 16,
+        orientation: Gtk.Orientation.VERTICAL, spacing: 4,
+        margin_top: 5, margin_bottom: 5, margin_start: 5, margin_end: 5,
     });
     const window = new Adw.ApplicationWindow({
-        application: app, title: 'SwashMoji', resizable: false, default_width: 420,
+        application: app, title: 'SwashMoji', decorated: false, resizable: false,
+        default_width: columns * cellSize + 10,
     });
-    const layout = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
-    layout.append(new Adw.HeaderBar());
-    layout.append(content);
-    window.set_content(layout);
+    window.set_content(content);
+    window.add_css_class('swashmoji-palette');
+
+    const style = new Gtk.CssProvider();
+    style.load_from_string(`
+        window.swashmoji-palette {
+            border: 1px solid alpha(@window_fg_color, 0.18);
+            border-radius: 8px;
+        }
+        .swashmoji-palette entry {
+            min-height: 26px;
+            padding: 0 6px;
+            border-radius: 5px;
+        }
+        .swashmoji-palette gridview {
+            background: transparent;
+        }
+        .swashmoji-palette gridview > child {
+            padding: 0;
+            border-radius: 5px;
+        }
+        .swashmoji-palette gridview > child:hover {
+            background-color: alpha(@window_fg_color, 0.10);
+        }
+        .swashmoji-palette gridview > child:selected {
+            background-color: alpha(@accent_bg_color, 0.28);
+            color: @window_fg_color;
+        }
+        .swashmoji-glyph { font-size: 22px; }
+    `);
+    Gtk.StyleContext.add_provider_for_display(window.get_display(), style,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     const entry = new Gtk.Entry();
     const model = Gtk.StringList.new([]);
     const selection = new Gtk.SingleSelection({model});
     const factory = new Gtk.SignalListItemFactory();
-    factory.connect('setup', (_factory, item) => item.set_child(new Gtk.Label({
-        xalign: 0, ellipsize: Pango.EllipsizeMode.END,
-        margin_start: 8, margin_end: 8, margin_top: 5, margin_bottom: 5,
-    })));
-    factory.connect('bind', (_factory, item) => item.get_child().set_label(item.get_item().get_string()));
-    const list = new Gtk.ListView({model: selection, factory});
+    factory.connect('setup', (_factory, item) => {
+        const glyph = new Gtk.Label({width_request: cellSize, height_request: cellSize});
+        glyph.add_css_class('swashmoji-glyph');
+        item.set_child(glyph);
+    });
+    factory.connect('bind', (_factory, item) => {
+        const glyph = item.get_child();
+        const text = item.get_item().get_string();
+        glyph.set_label(text);
+        glyph.update_property([Gtk.AccessibleProperty.LABEL],
+            [shown[item.get_position()]?.name || text]);
+    });
+    const list = new Gtk.GridView({model: selection, factory});
+    list.set_max_columns(columns);
+    list.set_min_columns(columns);
     const scroll = new Gtk.ScrolledWindow({
-        child: list, min_content_height: 192, max_content_height: 192, propagate_natural_height: true,
-        hscrollbar_policy: Gtk.PolicyType.NEVER,
+        child: list, hscrollbar_policy: Gtk.PolicyType.NEVER,
+        vscrollbar_policy: Gtk.PolicyType.EXTERNAL,
     });
     content.append(entry);
     content.append(scroll);
+    const name = new Gtk.Label({
+        xalign: 0, ellipsize: Pango.EllipsizeMode.END, max_width_chars: 1, visible: false,
+    });
+    name.add_css_class('caption');
+    content.append(name);
     const empty = new Gtk.Label({label: 'No results', xalign: 0, visible: false});
     content.append(empty);
-    const message = new Gtk.Label({wrap: true, xalign: 0, visible: false});
-    content.append(message);
+    empty.add_css_class('caption');
+    const recovery = new Gtk.Box({spacing: 6, visible: false});
+    const message = new Gtk.Label({wrap: true, xalign: 0, hexpand: true, max_width_chars: 1, visible: false});
+    message.add_css_class('caption');
+    recovery.append(message);
     const copy = new Gtk.Button({
         label: service ? 'Copy instead' : 'Copy',
-        sensitive: false,
+        sensitive: false, valign: Gtk.Align.CENTER, visible: false,
     });
-    content.append(copy);
+    recovery.append(copy);
+    content.append(recovery);
 
     const modes = resident ? ['emoji', 'letters'] : [standaloneMode];
     const defaults = new Map();
@@ -81,25 +132,40 @@ app.connect('activate', () => {
     const cancellable = new Gio.Cancellable();
     const encoder = new TextEncoder();
 
+    function updateName() {
+        const label = session?.mode === 'emoji' ? shown[selection.get_selected()]?.name : '';
+        name.set_label(label || '');
+        name.set_tooltip_text(label || null);
+        name.set_visible(Boolean(label));
+    }
+    selection.connect('notify::selected', updateName);
+
+    function showMessage(text) {
+        message.set_label(text);
+        message.set_visible(true);
+        recovery.set_visible(true);
+    }
+
     function showError(status) {
         insertionError = status;
-        message.set_label(errors[status] ?? errors.unknown);
-        message.set_visible(true);
+        showMessage(errors[status] ?? errors.unknown);
         copy.set_visible(true);
     }
 
     function setResults(results, complete) {
         if (shown !== results) {
             shown = results;
-            model.splice(0, model.get_n_items(), results.map(result => result.label));
+            model.splice(0, model.get_n_items(), results.map(result => result.text));
         }
         if (results.length > 0) {
             selection.set_selected(0);
             list.scroll_to(0, 0, null);
         }
-        scroll.set_visible(results.length > 0 || !complete);
+        scroll.set_min_content_height(cellSize * Math.min(maxRows, Math.ceil(results.length / columns)));
+        scroll.set_visible(results.length > 0);
         empty.set_visible(complete && results.length === 0 && session.mode === 'emoji');
         copy.set_sensitive(results.length > 0 && !pending);
+        updateName();
     }
 
     function showSearchError() {
@@ -107,8 +173,7 @@ app.connect('activate', () => {
             return;
         setResults(noResults, true);
         empty.set_visible(false);
-        message.set_label(searchFailure);
-        message.set_visible(true);
+        showMessage(searchFailure);
     }
 
     function searchError(error, description = 'Could not load the SwashMoji catalog.') {
@@ -151,7 +216,7 @@ app.connect('activate', () => {
                     for (let index = 0; index + 1 < fields.length; index += 2) {
                         const [text, name] = [fields[index], fields[index + 1]];
                         if (validPayload(mode, text))
-                            results.push({text, label: mode === 'emoji' && name ? `${text}  ${name}` : text});
+                            results.push({text, name});
                     }
                     if (!query)
                         defaults.set(mode, results);
@@ -210,8 +275,8 @@ app.connect('activate', () => {
         insertionError = undefined;
         entry.set_sensitive(true);
         list.set_sensitive(true);
-        copy.set_visible(mode === 'emoji' || !resident || Boolean(copyOnly));
-        message.set_visible(false);
+        copy.set_visible(false);
+        recovery.set_visible(false);
         if (copyOnly)
             showError(copyOnly);
         entry.update_property([Gtk.AccessibleProperty.LABEL],
@@ -232,8 +297,7 @@ app.connect('activate', () => {
         const clipboard = window.get_clipboard();
         const provider = Gdk.ContentProvider.new_for_value(text);
         if (!clipboard.set_content(provider)) {
-            message.set_label('Could not copy the selection.');
-            message.set_visible(true);
+            showMessage('Could not copy the selection.');
             return;
         }
 
@@ -314,7 +378,7 @@ app.connect('activate', () => {
             return true;
         }
         if (key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) {
-            if (state & Gdk.ModifierType.SHIFT_MASK)
+            if (state & Gdk.ModifierType.SHIFT_MASK || window.get_focus() === copy)
                 copySelection();
             else if (service)
                 activateSelection();
@@ -322,9 +386,13 @@ app.connect('activate', () => {
         }
         const focused = window.get_focus();
         const editing = focused === entry || focused?.is_ancestor(entry);
-        if (editing && shown.length && (key === Gdk.KEY_Up || key === Gdk.KEY_Down)) {
+        const step = shown.length > columns ? columns : 1;
+        const movement = key === Gdk.KEY_Left ? -1 : key === Gdk.KEY_Right ? 1 :
+            key === Gdk.KEY_Up ? -step : key === Gdk.KEY_Down ? step : 0;
+        if (editing && shown.length && movement && !(state & (Gdk.ModifierType.SHIFT_MASK |
+                Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK))) {
             const index = Math.max(0, Math.min(shown.length - 1,
-                selection.get_selected() + (key === Gdk.KEY_Up ? -1 : 1)));
+                selection.get_selected() + movement));
             selection.set_selected(index);
             list.scroll_to(index, 0, null);
             return true;

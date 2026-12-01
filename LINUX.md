@@ -27,8 +27,10 @@ Sign out and back into the Wayland session so GNOME discovers the extension,
 then run `gnome-extensions enable swashmoji@jovlang`. Use **Alt+E** to search
 emoji across the catalog's six languages. Use **Alt+I** to browse all letter
 variants, type a case-sensitive base letter to filter, or type `$` for
-currencies. Up and Down select a result while search keeps focus. Press Enter
-or double-click a result to insert. Use **Shift+Enter** or **Copy instead** to copy.
+currencies. The compact grid shows up to three rows and scrolls for more.
+Arrow keys move the selection while search keeps focus. Emoji names appear
+beneath the grid for the selected result. Press Enter or double-click to insert.
+Use **Shift+Enter** to copy. **Copy instead** appears when insertion is unavailable.
 For a standalone copy-only picker, run
 `gjs -m build-linux/gnome-extension/picker.js` with optional mode `letters`.
 
@@ -54,7 +56,7 @@ Enabling the extension starts one resident GTK4/libadwaita picker and one
 local C++ search helper. The helper loads the catalog and intent phrases once
 and keeps the normalized search data in memory. It serves both picker modes
 over pipes using `SwashMojiCore`. The picker caches the initial results for
-both modes and reuses the window, search field and virtualized result list.
+both modes and reuses the undecorated window, search field and virtualized grid.
 Dismissal hides the window and the next activation resets its query and
 selection. Each activation still has its own single-use request that expires
 after 90 seconds. The extension verifies the sender's process and request ID
