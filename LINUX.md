@@ -6,8 +6,74 @@ GTK4/libadwaita picker connects to it over session D-Bus and uses SwashMoji's
 existing C++17 core. Preserve the native Windows application, its behavior and
 its build workflow. Runtime operation must remain offline.
 
-Linux build and desktop support are pending verification. Defer KDE Plasma,
+The first desktop integration prototype lives in `linux/`. It offers one fixed
+choice per mode and runs without building the C++ application. Defer KDE Plasma,
 X11 sessions, other desktop environments and other GNOME Shell versions.
+
+## Try the prototype
+
+On Ubuntu 24.04 with GNOME 46 on Wayland, install the GJS, GTK4 and libadwaita
+introspection packages if needed.
+
+```sh
+sudo apt install gjs gir1.2-gtk-4.0 gir1.2-adw-1 gnome-shell
+bundle_dir=$(mktemp -d)
+gnome-extensions pack --extra-source=picker.js --extra-source=protocol.js \
+  --out-dir="$bundle_dir" linux
+gnome-extensions install "$bundle_dir/swashmoji@jovlang.shell-extension.zip"
+```
+
+Sign out and back into the Wayland session so GNOME discovers the extension,
+then run `gnome-extensions enable swashmoji@jovlang`. Open a native GTK text field
+and use **Alt+E** for 🚀 or **Alt+I** for ü. Select the choice with Enter or a
+click. **Copy instead** or **Shift+Enter** copies explicitly. To try the picker
+without the extension, run `gjs -m linux/picker.js` for emoji or
+`gjs -m linux/picker.js letters` for letters.
+
+The picker places its window near the pointer within the target monitor's work
+area. The extension checks the original Wayland window and Shell input context
+before submitting. The Shell API reports submission only. The target application
+controls delivery and which text field is focused within the window.
+[Mutter 46.2 Wayland text input implementation](https://github.com/GNOME/mutter/blob/46.2/src/wayland/meta-wayland-text-input.c).
+
+Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
+
+## Prototype scope
+
+The prototype uses a GTK4/libadwaita picker implemented with GJS. Each shortcut
+launches a local picker process with a single-use request that expires after
+90 seconds. Submissions are restricted to the launched process and the choice
+for that mode. There is no profile access. The catalog, search, learning, and
+production picker are later milestones.
+
+## Verify with a GTK text field
+
+Run `GDK_BACKEND=wayland GTK_IM_MODULE=wayland gjs -m tests/linux_picker_target.js`
+in the Wayland session. The fixture logs window activation, text changes and
+clipboard reads to the terminal.
+
+1. Focus the test field and press **Ctrl+J** to replace the clipboard with
+   `sentinel`. Press **Ctrl+B** to confirm it.
+2. Press **Alt+E**, then **Enter**. Check that the picker closes, the test window
+   regains focus and the fixture prints `ENTRY=🚀` once. Press **Ctrl+B** and
+   check for `CLIP=sentinel`.
+3. Press **Alt+I**, then **Enter**. Check for `ENTRY=🚀ü` once and
+   `CLIP=sentinel` on the next **Ctrl+B**.
+4. Press **Alt+E**, then **Shift+Enter**. After the picker closes, press
+   **Ctrl+B**. Expect `CLIP=🚀` with no additional `ENTRY` log.
+
+### Verification results
+
+Nested Wayland on Ubuntu 24.04.5 LTS with GNOME Shell 46.0, Mutter 46.2 and
+GTK 4.14.5. The picker opened on the test monitor for both shortcuts.
+
+| Client | Direct insertion | Explicit copy |
+| --- | --- | --- |
+| Native Wayland GTK4 entry | Original window regained focus. Received `🚀` and then `ü` exactly once each. The clipboard still held `sentinel` after each insertion. | The clipboard returned `🚀` after the picker closed. The entry still contained `🚀ü`. |
+| Qt Wayland, XWayland, browsers and Electron | Unverified | Unverified |
+
+A full login session, placement across multiple monitors and shortcut conflicts
+still need verification.
 
 ## 1. Prove GNOME activation and insertion
 

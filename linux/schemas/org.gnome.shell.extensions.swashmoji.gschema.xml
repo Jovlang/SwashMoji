@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.swashmoji" path="/org/gnome/shell/extensions/swashmoji/">
+    <key name="open-emoji" type="as">
+      <default>['&lt;Alt&gt;e']</default>
+      <summary>Open the emoji picker</summary>
+    </key>
+    <key name="open-letters" type="as">
+      <default>['&lt;Alt&gt;i']</default>
+      <summary>Open the letter variant picker</summary>
+    </key>
+  </schema>
+</schemalist>
