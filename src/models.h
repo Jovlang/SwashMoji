@@ -1,8 +1,8 @@
 #pragma once
 
+#include "text.h"
 #include <cstdint>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace SwashMoji {
@@ -28,7 +28,8 @@ struct ResultId {
     std::wstring value;
     bool operator==(const ResultId& other) const { return kind == other.kind && value == other.value; }
     bool operator<(const ResultId& other) const {
-        return std::tie(kind, value) < std::tie(other.kind, other.value);
+        if (kind != other.kind) return kind < other.kind;
+        return Utf16Less(value, other.value);
     }
 };
 

@@ -1,7 +1,12 @@
+#ifdef _WIN32
 #include <windows.h>
+#include "activation_win32.h"
+#else
+#include <unistd.h>
+#endif
+#include <chrono>
 #include "test_support.h"
 #include "storage.h"
-#include "activation_win32.h"
 #include "text.h"
 #include "catalog.h"
 #include "localization.h"
@@ -17,7 +22,13 @@ namespace fs = std::filesystem;
 
 struct TestDirectory {
     fs::path parent = fs::current_path();
-    fs::path path = parent / (L"storage-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+#ifdef _WIN32
+    const unsigned long pid = GetCurrentProcessId();
+#else
+    const pid_t pid = getpid();
+#endif
+    fs::path path = parent / ("storage-tests-" + std::to_string(pid) + "-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     TestDirectory() { CHECK(fs::create_directory(path)); }
     ~TestDirectory() {
         // This fixture creates and removes only its own direct child of the test cwd.
@@ -121,6 +132,7 @@ void ActivationSettings(const fs::path& root) {
     CHECK(storage.Save(loaded.profile, error));
     CHECK(storage.Load().profile.settings.activationHotkey == 0x0351);
 
+#ifdef _WIN32
     // Simulate a conflicting desktop registration without taking any real hotkeys.
     std::map<int, UINT> registrations;
     bool conflict{};
@@ -165,6 +177,7 @@ void ActivationSettings(const fs::path& root) {
         CHECK(ReadStartupCommand(command, key.c_str()) == ERROR_SUCCESS && command.empty());
         CHECK(WriteStartupCommand(L"", key.c_str()) == ERROR_SUCCESS);
     }
+#endif
 }
 
 void ImportExport(const fs::path& root) {
@@ -184,6 +197,29 @@ void ImportExport(const fs::path& root) {
     CHECK(!ReadProfileExport(directory / L"future.tsv", imported, diagnostic) && !diagnostic.empty());
     Write(directory / L"skipped.tsv", "SwashMoji\t6\nbogus\nend\t1\n");
     CHECK(!ReadProfileExport(directory / L"skipped.tsv", imported, diagnostic) && !diagnostic.empty());
+
+    const auto blocked = directory / L"blocked.tsv";
+    CHECK(fs::create_directory(blocked));
+    CHECK(!WriteProfileExport(blocked, original, diagnostic) && !diagnostic.empty());
+    CHECK(fs::is_directory(blocked));
+    for (const auto& entry : fs::directory_iterator(directory))
+        CHECK(entry.path().filename().string().find(".tmp.") == std::string::npos);
+}
+
+void UnicodeProfileLimits() {
+    Profile profile;
+    const ResultId target{ResultKind::Emoji, L"🚀"};
+    std::wstring phrase = L"go";
+    while (Utf16Length(phrase) < kMaxAliasLength) phrase += L"🚀";
+    CHECK(Utf16Length(phrase) == kMaxAliasLength);
+    profile.aliases[L"go"] = {phrase, target};
+    auto decoded = DecodeProfile(EncodeProfile(profile));
+    CHECK(decoded.format == ProfileFormat::Valid && !decoded.skippedRecords);
+    CHECK(decoded.profile.aliases.at(L"go").phrase == phrase);
+    profile.aliases.at(L"go").phrase += L"🚀";
+    decoded = DecodeProfile(EncodeProfile(profile));
+    CHECK(decoded.format == ProfileFormat::Valid && decoded.skippedRecords == 1);
+    CHECK(decoded.profile.aliases.empty());
 }
 
 void Localization() {
@@ -220,6 +256,7 @@ void Localization() {
         CHECK(UiDiagnostic(locale, L"").empty());
     }
     CHECK(UiHelpText("zz") == UiHelpText("en"));
+#ifdef _WIN32
     const auto window = CreateWindowExW(0, L"STATIC", L"Settings - SwashMoji", WS_POPUP,
         0, 0, 400, 200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     CHECK(window);
@@ -246,6 +283,7 @@ void Localization() {
     GetWindowTextW(save, literal, 128);
     CHECK(std::wstring(literal) == L"Save && close");
     DestroyWindow(window);
+#endif
     CHECK(UiText("en", L"Settings...") == L"Settings...");
     for (const auto* locale : {"nb", "de", "it", "fr", "es"}) {
         CHECK(UiText(locale, L"Settings...") != L"Settings...");
@@ -293,10 +331,17 @@ void FamilyMigration(const fs::path& root) {
     const auto locked = root / L"locked-family-migration";
     Write(locked / L"profile.tsv", v2);
     ProfileStorage blocked(locked);
+#ifdef _WIN32
     const auto handle = CreateFileW((locked / L"profile.tsv").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     CHECK(handle != INVALID_HANDLE_VALUE);
     loaded = blocked.Load(&catalog);
     CloseHandle(handle);
+#else
+    // POSIX rename can replace an open file, but it cannot replace this directory.
+    CHECK(fs::create_directory(locked / L"profile.tsv.bak"));
+    loaded = blocked.Load(&catalog);
+    CHECK(fs::remove(locked / L"profile.tsv.bak"));
+#endif
     CHECK(loaded.unsaved && !loaded.migrated && !loaded.diagnostic.empty());
     CHECK(UsageCount(loaded.profile, L"👍") == 15);
     CHECK(Read(locked / L"profile.tsv") == v2);
@@ -448,13 +493,21 @@ void FailedWrites(const fs::path& root) {
     ProfileStorage store(directory);
     auto loaded = store.Load();
     const auto previous = Read(directory / L"profile.tsv");
+#ifdef _WIN32
     const HANDLE lock = CreateFileW((directory / L"profile.tsv").c_str(), GENERIC_READ,
                                     FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     CHECK(lock != INVALID_HANDLE_VALUE);
+#else
+    CHECK(fs::create_directory(directory / L"profile.tsv.bak"));
+#endif
     Remember(loaded.profile, L"🚀");
     std::wstring diagnostic;
     const bool saved = store.Save(loaded.profile, diagnostic);
+#ifdef _WIN32
     CloseHandle(lock);
+#else
+    CHECK(fs::remove(directory / L"profile.tsv.bak"));
+#endif
     CHECK(!saved && !diagnostic.empty());
     CHECK(UsageCount(loaded.profile, L"🚀") == 1); // in-memory state survives
     CHECK(Read(directory / L"profile.tsv") == previous);
@@ -493,7 +546,7 @@ int main() {
     try {
         TestDirectory directory;
         LetterHistoryMigration(directory.path);
-        Codec(); ImportExport(directory.path); Localization(); ActivationSettings(directory.path); Migration(directory.path); FamilyMigration(directory.path); LanguageSettings(directory.path); Recovery(directory.path);
+        Codec(); UnicodeProfileLimits(); ImportExport(directory.path); Localization(); ActivationSettings(directory.path); Migration(directory.path); FamilyMigration(directory.path); LanguageSettings(directory.path); Recovery(directory.path);
         ProtectFutureAndCorrupt(directory.path); FailedWrites(directory.path);
         std::cout << "Profile codec, migration, recovery and write-failure checks passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

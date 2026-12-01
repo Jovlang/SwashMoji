@@ -13,7 +13,10 @@ app.connect('activate', () => {
         application: app, title: 'SwashMoji test target', default_width: 450,
     });
     const entry = new Gtk.Entry({placeholder_text: 'SwashMoji insertion target'});
-    window.set_child(entry);
+    const layout = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+    layout.append(entry);
+    layout.append(new Gtk.Button({label: 'Noneditable focus target'}));
+    window.set_child(layout);
     entry.connect('changed', () => print(`ENTRY=${entry.get_text()}`));
     window.connect('notify::is-active', () => print(`ACTIVE=${window.is_active}`));
 

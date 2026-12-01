@@ -62,15 +62,17 @@ export default class SwashMoji extends Extension {
         }
 
         const target = global.display.focus_window;
-        const context = target?.get_client_type() === Meta.WindowClientType.WAYLAND &&
+        const clientType = target?.get_client_type();
+        const context = clientType === Meta.WindowClientType.WAYLAND &&
             !global.stage.key_focus && !Main.inputMethod.hasPreedit() ? Main.inputMethod.currentFocus : null;
+        const copyOnly = context ? [] : [clientType === Meta.WindowClientType.X11 ? 'xwayland' : 'unavailable'];
         const id = GLib.uuid_string_random();
         try {
             const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
             launcher.setenv('GDK_BACKEND', 'wayland', true);
             const process = launcher.spawnv([
                 'gjs', '-m', this.dir.get_child('picker.js').get_path(),
-                mode, Gio.DBus.session.get_unique_name(), id,
+                mode, Gio.DBus.session.get_unique_name(), id, ...copyOnly,
             ]);
             const request = {
                 id, mode, target, context, pid: Number(process.get_identifier()), picker: null,

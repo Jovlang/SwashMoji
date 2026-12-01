@@ -254,7 +254,7 @@ std::vector<SearchResult> Search(const Catalog& catalog, const Profile& profile,
         if (a.match.preferredLanguage != b.match.preferredLanguage) return a.match.preferredLanguage;
         if (prior(a) != prior(b)) return prior(a) > prior(b);
         if (!(a.id == b.id)) return a.id < b.id;
-        return a.payload < b.payload;
+        return Utf16Less(a.payload, b.payload);
     });
     if (words.empty()) {
         std::vector<SearchResult> pinned;

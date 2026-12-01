@@ -5,15 +5,17 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import {choices, INTERFACE, PATH} from './protocol.js';
 
-const [mode = 'emoji', service, request] = ARGV;
+const [mode = 'emoji', service, request, copyOnly] = ARGV;
 const choice = choices.get(mode);
-if (!choice || (ARGV.length !== 0 && ARGV.length !== 1 && ARGV.length !== 3))
+if (!choice || ARGV.length === 2 || ARGV.length > 4 ||
+    (copyOnly !== undefined && copyOnly !== 'xwayland' && copyOnly !== 'unavailable'))
     throw new Error('Usage: gjs -m picker.js [emoji|letters]');
 
 const errors = {
     expired: 'The insertion request expired. You can still copy the selection.',
     focus: 'The original text field could not be confirmed.',
     unavailable: 'The original window had no supported text input context.',
+    xwayland: 'This application is running through XWayland. Copy the selection to paste it.',
     unknown: 'Check the destination before pasting. The insertion outcome is unknown.',
 };
 
@@ -38,7 +40,7 @@ app.connect('activate', () => {
     const select = new Gtk.Button({label: choice.label});
     select.add_css_class('suggested-action');
     content.append(select);
-    const message = new Gtk.Label({wrap: true, xalign: 0, visible: false});
+    const message = new Gtk.Label({wrap: true, xalign: 0, visible: false, focusable: true});
     content.append(message);
     const copy = new Gtk.Button({label: service ? 'Copy instead' : 'Copy'});
     content.append(copy);
@@ -48,8 +50,8 @@ app.connect('activate', () => {
         message.set_label(errors[status] ?? errors.unknown);
         message.set_visible(true);
         select.set_sensitive(false);
-        window.set_default_widget(copy);
-        copy.grab_focus();
+        window.set_default_widget(null);
+        message.grab_focus();
     }
 
     function copySelection() {
@@ -63,7 +65,7 @@ app.connect('activate', () => {
             return;
         }
 
-        // Wayland can require the source process to serve the data after the
+        // Wayland can require the source process to serve data after the
         // window closes. Release the application when ownership changes.
         app.hold();
         const changed = clipboard.connect('changed', () => {
@@ -112,16 +114,22 @@ app.connect('activate', () => {
             window.close();
             return true;
         }
-        if ((key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) && state & Gdk.ModifierType.SHIFT_MASK) {
-            copySelection();
-            return true;
+        if (key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) {
+            if (state & Gdk.ModifierType.SHIFT_MASK) {
+                copySelection();
+                return true;
+            }
+            // Repeated Enter after a rejected insertion must leave the clipboard alone.
+            return !select.get_sensitive();
         }
         return false;
     });
     window.add_controller(keys);
     window.set_default_widget(select);
+    if (copyOnly)
+        showError(copyOnly);
     window.present();
-    select.grab_focus();
+    (copyOnly ? message : select).grab_focus();
 });
 
 app.run([]);

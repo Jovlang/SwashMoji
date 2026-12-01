@@ -43,6 +43,10 @@ void InvalidAndFocus() {
     CHECK(!ValidInputText(std::wstring(1, 0xDC00)));
     CHECK(!ValidInputText(std::wstring(L"a\0b", 3)));
     CHECK(!ValidInputText(std::wstring(4097, L'a')));
+    std::wstring supplementary;
+    for (int i = 0; i < 2048; ++i) supplementary += L"🚀";
+    CHECK(ValidInputText(supplementary));
+    CHECK(!ValidInputText(supplementary + L"a"));
     CHECK(ValidInputText(L"👍🏽👩‍💻🚀✨"));
     platform.denied = true;
     CHECK(InsertText(platform, target, L"🚀").status == InsertionStatus::FocusFailed);
@@ -62,9 +66,9 @@ void FullAndPartialSubmission() {
     auto outcome = InsertText(full, target, text);
     CHECK(outcome.status == InsertionStatus::FullySubmitted);
     CHECK(full.batches.size() == 1);
-    std::wstring emitted;
-    for (const auto& event : full.batches[0]) if (event.unicode && !event.up) emitted += static_cast<wchar_t>(event.code);
-    CHECK(emitted == text);
+    std::u16string emitted;
+    for (const auto& event : full.batches[0]) if (event.unicode && !event.up) emitted += static_cast<char16_t>(event.code);
+    CHECK(emitted == u"👍🏽👩‍💻🚀✨");
     for (auto key : full.modifiers) CHECK(full.held[key]);
     CHECK(full.batches[0][1].extended); // right Ctrl
 

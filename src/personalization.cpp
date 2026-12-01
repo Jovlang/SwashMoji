@@ -1,4 +1,4 @@
-#include <objbase.h>
+#include "platform.h"
 #include "personalization.h"
 #include "catalog.h"
 #include "text.h"
@@ -22,7 +22,7 @@ void RecordChoice(Profile& profile, const ResultId& target, const std::wstring& 
     if (target.value.empty()) return;
     Remember(profile, target);
     const auto key = NormalizePhrase(query);
-    if (!profile.settings.learnQueries || key.empty() || key.size() > kMaxQueryLength) return;
+    if (!profile.settings.learnQueries || key.empty() || Utf16Length(key) > kMaxQueryLength) return;
     auto& choices = profile.queryChoices;
     const auto found = std::find_if(choices.begin(), choices.end(), [&](const QueryChoice& choice) {
         return choice.query == key && choice.target == target;
@@ -111,7 +111,7 @@ AliasResult SetAlias(Profile& profile, const Catalog& catalog, const std::wstrin
                      const ResultId& target, const std::wstring& original, bool replace) {
     const auto key = NormalizePhrase(phrase);
     const auto oldKey = NormalizePhrase(original);
-    if (key.empty() || phrase.size() > kMaxAliasLength || phrase.find(L'\0') != std::wstring::npos || WideToUtf8(phrase).empty()) return AliasResult::InvalidPhrase;
+    if (key.empty() || Utf16Length(phrase) > kMaxAliasLength || phrase.find(L'\0') != std::wstring::npos || WideToUtf8(phrase).empty()) return AliasResult::InvalidPhrase;
     if (!((target.kind == ResultKind::Emoji && catalog.FindFamily({target.value})) || (target.kind == ResultKind::Combination && profile.combinations.count(target.value)))) return AliasResult::InvalidTarget;
     for (const auto& item : profile.combinations)
         if (NormalizePhrase(item.second.name) == key) return AliasResult::InvalidPhrase;
@@ -138,13 +138,13 @@ bool ResolveResult(const Catalog& catalog, const Profile& profile, const ResultI
     result = {id, FormatEmojiDisplayName(*emoji, profile.settings.displayLanguages), emoji->glyph}; return true;
 }
 bool ValidCombination(const Combination& c) {
-    if (c.id.empty() || c.id.size() > 96 || c.name.size() > kMaxAliasLength || NormalizePhrase(c.name).empty() ||
-        c.entries.size() < 2 || c.entries.size() > 8 || c.payload.size() > 512) return false;
+    if (c.id.empty() || Utf16Length(c.id) > 96 || Utf16Length(c.name) > kMaxAliasLength || NormalizePhrase(c.name).empty() ||
+        c.entries.size() < 2 || c.entries.size() > 8 || Utf16Length(c.payload) > 512) return false;
     const auto valid = [](const std::wstring& s) { return !s.empty() && s.find(L'\0') == std::wstring::npos && !WideToUtf8(s).empty(); };
     if (!valid(c.id) || !valid(c.name) || !valid(c.payload)) return false;
     std::wstring payload;
     for (const auto& entry : c.entries) {
-        if (!valid(entry.payload) || !valid(entry.family) || entry.family.size() > 96 || entry.payload.size() > 64) return false;
+        if (!valid(entry.payload) || !valid(entry.family) || Utf16Length(entry.family) > 96 || Utf16Length(entry.payload) > 64) return false;
         payload += entry.payload;
     }
     return payload == c.payload;
@@ -154,9 +154,11 @@ bool SaveCombination(Profile& profile, const Catalog& catalog, Combination& draf
     const bool creating = saved.id.empty();
     if (creating) {
         if (profile.combinations.size() >= kMaxCombinations) { error = L"Limit of 200 combinations reached."; return false; }
-        GUID guid{}; wchar_t id[40]{};
-        if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, 40)) { error = L"Could not create an identity. Try again."; return false; }
-        saved.id = id;
+        saved.id = Platform::NewCombinationId();
+        if (saved.id.empty() || profile.combinations.count(saved.id)) {
+            error = L"Could not create an identity. Try again.";
+            return false;
+        }
     } else if (!profile.combinations.count(saved.id)) { error = L"This combination no longer exists."; return false; }
     saved.payload.clear();
     for (const auto& entry : saved.entries) {

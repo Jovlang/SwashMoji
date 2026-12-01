@@ -67,22 +67,34 @@ std::wstring FormatEmojiDisplayName(const Emoji& emoji, const std::string& prima
     return name.empty() ? GetEmojiName(emoji, "en") : name;
 }
 
-int SkinToneIndex(const std::wstring& glyph) {
-    for (size_t index = 0; index + 1 < glyph.size(); ++index) {
-        if (glyph[index] == 0xD83C && glyph[index + 1] >= 0xDFFB && glyph[index + 1] <= 0xDFFF) {
-            return glyph[index + 1] - 0xDFFB + 1;
-        }
+namespace {
+constexpr size_t kToneWidth = std::wstring_view(L"🏽").size();
+
+int ToneAt(const std::wstring& glyph, size_t index) {
+    const auto unit = static_cast<unsigned int>(glyph[index]);
+    if constexpr (kToneWidth == 2) {
+        if (unit != 0xD83C || index + 1 == glyph.size()) return 0;
+        const auto low = static_cast<unsigned int>(glyph[index + 1]);
+        return low >= 0xDFFB && low <= 0xDFFF ? static_cast<int>(low - 0xDFFA) : 0;
     }
+    return unit >= 0x1F3FB && unit <= 0x1F3FF ? static_cast<int>(unit - 0x1F3FA) : 0;
+}
+}
+
+int SkinToneIndex(const std::wstring& glyph) {
+    for (size_t index = 0; index < glyph.size(); ++index)
+        if (const auto tone = ToneAt(glyph, index)) return tone;
     return 0;
 }
 
 bool UsesOnlySkinTone(const std::wstring& glyph, int tone) {
     bool found{};
-    for (size_t index = 0; index + 1 < glyph.size(); ++index) {
-        if (glyph[index] != 0xD83C || glyph[index + 1] < 0xDFFB || glyph[index + 1] > 0xDFFF) continue;
+    for (size_t index = 0; index < glyph.size(); ++index) {
+        const auto current = ToneAt(glyph, index);
+        if (!current) continue;
+        if (current != tone) return false;
         found = true;
-        if (glyph[index + 1] - 0xDFFB + 1 != tone) return false;
-        ++index;
+        index += kToneWidth - 1;
     }
     return found;
 }
@@ -91,12 +103,8 @@ std::wstring WithoutSkinTone(const std::wstring& glyph) {
     std::wstring result;
     result.reserve(glyph.size());
     for (size_t index = 0; index < glyph.size(); ++index) {
-        if (index + 1 < glyph.size() && glyph[index] == 0xD83C &&
-            glyph[index + 1] >= 0xDFFB && glyph[index + 1] <= 0xDFFF) {
-            ++index;
-            continue;
-        }
-        result.push_back(glyph[index]);
+        if (ToneAt(glyph, index)) index += kToneWidth - 1;
+        else result.push_back(glyph[index]);
     }
     return result;
 }

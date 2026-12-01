@@ -1,16 +1,15 @@
 # Linux port plan
 
-Target Ubuntu 24.04 LTS with GNOME Shell 46 on Wayland first. A GNOME Shell
-extension written in GJS provides the primary desktop integration. A native
-GTK4/libadwaita picker connects to it over session D-Bus and uses SwashMoji's
-existing C++17 core. Preserve the native Windows application, its behavior and
-its build workflow. Runtime operation must remain offline.
+Target Ubuntu 24.04 LTS with GNOME Shell 46 on Wayland first. The GNOME Shell
+extension owns desktop shortcuts, target tracking, positioning and input-method
+submission. The GTK4/libadwaita picker communicates with it over session D-Bus.
+Continue building the picker on the shared C++17 `SwashMojiCore`. Runtime
+operation stays offline.
 
-The first desktop integration prototype lives in `linux/`. It offers one fixed
-choice per mode and runs without building the C++ application. Defer KDE Plasma,
-X11 sessions, other desktop environments and other GNOME Shell versions.
+Defer Xorg, other desktop environments and other GNOME Shell versions. Preserve
+the native Windows application and its build workflow.
 
-## Try the prototype
+## GNOME Wayland prototype
 
 On Ubuntu 24.04 with GNOME 46 on Wayland, install the GJS, GTK4 and libadwaita
 introspection packages if needed.
@@ -49,7 +48,7 @@ production picker are later milestones.
 ## Verify with a GTK text field
 
 Run `GDK_BACKEND=wayland GTK_IM_MODULE=wayland gjs -m tests/linux_picker_target.js`
-in the Wayland session. The fixture logs window activation, text changes and
+in a Wayland session. The fixture logs window activation, text changes and
 clipboard reads to the terminal.
 
 1. Focus the test field and press **Ctrl+J** to replace the clipboard with
@@ -61,87 +60,84 @@ clipboard reads to the terminal.
    `CLIP=sentinel` on the next **Ctrl+B**.
 4. Press **Alt+E**, then **Shift+Enter**. After the picker closes, press
    **Ctrl+B**. Expect `CLIP=🚀` with no additional `ENTRY` log.
+5. Press **Ctrl+J**, then **Tab** to focus the noneditable button. Open the
+   picker again and press **Enter** twice, then **Escape**. After returning to
+   the test window, **Ctrl+B** should still report `CLIP=sentinel`. Open the
+   picker again and use **Shift+Enter**. Expect `CLIP=🚀` without a text change.
+
+## Native Wayland and XWayland compatibility
+
+Applications in a GNOME Wayland session can use native Wayland or run as X11
+clients through XWayland. Direct insertion uses the GNOME Shell input method
+and requires a native Wayland client with an active compatible text context.
+For XWayland clients, use **Copy instead** or **Shift+Enter**, then paste in the
+target application. The picker explains when the target is an XWayland client
+and offers explicit copying immediately. Direct insertion leaves the clipboard
+untouched.
+
+### ChatGPT desktop
+
+On the user's desktop, ChatGPT started under XWayland by default. In that
+configuration the app flickered and SwashMoji could not insert text directly.
+Quit the running ChatGPT process, then launch it with the native Wayland flag.
+
+```sh
+chatgpt --ozone-platform=wayland
+```
+
+The user confirmed that launching with this flag resolved both the flickering
+and the insertion failure. The user also confirmed direct insertion in a native
+Wayland browser and native GTK apps. Those reports cover the tested clients.
 
 ### Verification results
 
-Nested Wayland on Ubuntu 24.04.5 LTS with GNOME Shell 46.0, Mutter 46.2 and
-GTK 4.14.5. The picker opened on the test monitor for both shortcuts.
-
-| Client | Direct insertion | Explicit copy |
+| Client | Display backend | Result |
 | --- | --- | --- |
-| Native Wayland GTK4 entry | Original window regained focus. Received `🚀` and then `ü` exactly once each. The clipboard still held `sentinel` after each insertion. | The clipboard returned `🚀` after the picker closed. The entry still contained `🚀ü`. |
-| Qt Wayland, XWayland, browsers and Electron | Unverified | Unverified |
+| GTK4 entry in nested Ubuntu 24.04.5, GNOME Shell 46.0, Mutter 46.2, GTK 4.14.5 | Native Wayland | Automated desktop check. The original window regained focus and received `🚀` then `ü` exactly once. The clipboard sentinel survived both insertions. Explicit copy remained available after the picker closed. |
+| Browser on the user's desktop | Native Wayland | User confirmed direct insertion. Browser version and clipboard outcome were unreported. |
+| ChatGPT desktop | Native Wayland with `--ozone-platform=wayland` | User confirmed direct insertion and stable rendering. |
+| ChatGPT desktop | XWayland | User reported direct insertion failure and flickering. |
+| Other Qt and Electron clients | Varies | Verify the actual display backend and text input path per client. |
 
-A full login session, placement across multiple monitors and shortcut conflicts
-still need verification.
+The nested GTK check also confirmed that repeated Enter leaves the clipboard
+unchanged when the target has no editable context. Shift+Enter still copies.
+The isolated session could not initialize Mutter's XWayland services, so the
+automated copy-only check used a native Wayland window with noneditable focus.
 
-## 1. Prove GNOME activation and insertion
+Continue testing shortcut conflicts, caret placement and multi-monitor behavior
+on the reference GNOME Wayland session.
 
-- Register `Alt+E` and `Alt+I` in the extension for emoji and letter modes.
-  Check conflicts and unregister the bindings on disable. Capture the original
-  external window and available input context before opening the picker. Use
-  caret position where reliable and test a monitor-aware positioning fallback.
-- Open the GTK picker with one test emoji. Send the selection back over D-Bus,
-  restore focus and revalidate the original window and active input context
-  before committing text through GNOME Shell's input method. Cancel on a lost
-  target or intervening user focus change. Verify the Shell 46 APIs on Ubuntu
-  before building the full picker.
-- Record exact OS, Shell and application versions, client backend, input
-  method, placement, focus restoration, exact text received and clipboard
-  outcome. Start with native GTK Wayland text fields.
+## Shared core
 
-| Client on GNOME Wayland | Initial direct insertion expectations |
-| --- | --- |
-| Native GTK on Wayland | First acceptance target. Verify representative text controls. |
-| Qt on Wayland | Compatibility depends on the Qt version, backend and IM configuration. Clients that bypass the Shell input context cannot receive this commit. Direct insertion is outside the initial guarantee. |
-| X11 apps under XWayland | X11 clients may use a toolkit IM module or XIM instead of the Shell's Wayland text-input path. Direct insertion is outside the initial guarantee. |
-| Browser and Electron | Verify the actual display backend and input path for each tested application. |
-
-When insertion is unavailable, retain the query and selection, explain the
-outcome and offer **Copy instead** for manual paste. Direct insertion leaves
-the clipboard untouched.
-
-**Completion criterion:** on the reference session, the shortcut opens the
-picker and the selected Unicode text reaches the original supported field
-exactly once with the clipboard intact. Publish the compatibility matrix with
-separate results for direct insertion, explicit copy and unverified cases.
-
-## 2. Make SwashMojiCore portable
-
-The current CMake configuration rejects Linux and includes Windows adapters in
-`SwashMojiCore`. Unicode normalization, profile writes, localization UI helpers,
-and combination-ID generation also contain Windows dependencies. Reuse
-`src/catalog.cpp`, `src/search.cpp`, `src/ranking.h`, `src/personalization.cpp`
-and `src/picker.cpp`. Isolate platform calls in `src/text.cpp`,
-`src/storage.cpp` and combination-ID generation.
+Port and verify the core independently of desktop integration. The Linux
+CMake build compiles shared catalog, search, ranking, localization, profile and
+picker logic with Linux adapters for Unicode text, atomic writes and combination
+IDs. See [Linux build and test commands](CONTRIBUTING.md#build-the-linux-core).
 
 - Separate platform adapters from reusable catalog, search, ranking, learning,
   picker-session state, localization tables, and profile logic. Keep UI
   coordination in the respective application frontend.
-- Resolve Unicode representation explicitly. Linux `wchar_t` is typically
-  32-bit, while existing code assumes UTF-16 in several places. Prefer explicit
-  UTF-16 internally, preserving current length limits and conversions at Windows
-  API boundaries. Keep disk formats UTF-8.
-- Evaluate ICU for NFKC normalization, invariant lowercase conversion, and
-  Unicode character classification. Verify compatibility against existing
-  Windows behavior; do not substitute case folding without reviewing its effect
-  on search and persisted normalized keys. See the
+- Keep native wide strings at the C++ API boundary. Count persistent limits
+  and compare search tie-breaks in UTF-16 order on both platforms. Keep disk
+  formats UTF-8.
+- Linux uses ICU NFKC, simple Unicode lowercase and character classification.
+  Verify compatibility with Windows against existing tests and extend coverage
+  for normalization differences found in practice.
   [ICU normalization documentation](https://unicode-org.github.io/icu/userguide/transforms/normalization/).
-- Abstract atomic file replacement and stable combination-ID generation.
-- Split CMake targets into shared code, Windows adapters/frontend, and Linux
-  adapters/frontend. Preserve the existing Windows build workflow.
+- Keep atomic replacement and combination-ID generation in the platform
+  adapters. Run the shared regression tests on Windows as well as Linux.
 
 **Completion criterion:** shared behavior tests pass on Linux and Windows with
 identical catalog identities and representative search/ranking results. Preserve
 the multilingual search policy, profile limits, and family identities described
 in the existing technical documentation.
 
-## 3. Build the Linux picker
+## Build the shared Linux picker
 
 Build a native GTK4/libadwaita application linked to the shared C++ core. The
 app owns the picker, settings, vocabulary, accessibility and profile writes.
-The GJS extension owns desktop shortcuts, focus and target tracking, window
-positioning where available, and input-method submission. Validate emoji
+The GNOME Shell extension owns shortcuts, focus and target tracking,
+positioning where available, and text submission. Validate emoji
 rendering, dependency size and deployment on Ubuntu 24.04's toolkit baseline.
 
 - Implement emoji and letter pickers first, preserving keyboard navigation,
@@ -161,19 +157,16 @@ rendering, dependency size and deployment on Ubuntu 24.04's toolkit baseline.
 **Completion criterion:** feature and keyboard parity, with explicit platform
 exceptions for activation, positioning, focus restoration, and insertion.
 
-## 4. Add Linux platform services
+## Complete Linux platform services
 
-- Use an asynchronous session D-Bus interface between the extension and the
-  single-instance picker. The extension opens the picker with a mode and
-  request ID. The app replies with the selected UTF-8 text or cancellation.
-  The extension reports the submission outcome. Catalog, search, ranking,
+- Use asynchronous session D-Bus for requests between the GNOME Shell extension
+  and the picker. Pass the mode and request ID on activation. Return the selected
+  UTF-8 text and report the submission outcome. Catalog, search, ranking,
   learning and profile data stay in the app and C++ core.
-- Keep target identity and validation in the extension. Verify bus peer
+- Keep target identity and validation in the desktop integration. Verify bus peer
   ownership, validate payloads, and reject stale or duplicate submissions.
-  Clear pending requests on cancellation, timeout, peer exit or extension
-  disable. Revalidate focus for each keep-open insertion and test the focus
-  round trip before claiming parity. Keep the Win32 key-event adapter separate
-  from GNOME text submission.
+  Clear pending requests on cancellation, timeout, peer exit or backend shutdown.
+  Revalidate focus for each keep-open insertion and test the focus round trip.
 - Preserve insertion failure semantics: retain query and selection, never retry
   partial input automatically, and record a choice only after completed
   submission or explicit copying. Distinguish submission from verified receipt
@@ -183,9 +176,8 @@ exceptions for activation, positioning, focus restoration, and insertion.
   the clipboard untouched.
 - Store profiles under `$XDG_DATA_HOME/SwashMoji`, falling back to
   `~/.local/share/SwashMoji`.
-- Implement same-directory temporary writes, file synchronization, atomic rename,
-  directory synchronization, backup recovery, and single-instance coordination.
-  Preserve unsupported-version protection and failed-write diagnostics.
+- Connect the existing atomic storage and backup recovery to the Linux picker.
+  Add single-instance coordination before the frontend writes a real profile.
 - Preserve version 9 profile compatibility where possible. Translate existing
   shortcut values at the platform boundary, including the Win/Super modifier.
   Account for compositor-managed shortcut bindings separately from requested
@@ -200,7 +192,7 @@ exceptions for activation, positioning, focus restoration, and insertion.
 recovery, portable profile round-trips, and clear behavior when capabilities or
 permissions are unavailable.
 
-## 5. Verify and package
+## Verify and package
 
 - Add Linux GCC/Clang CI while retaining Windows build and regression checks.
 - Port shared tests and add focused coverage for Unicode boundaries,
@@ -210,9 +202,8 @@ permissions are unavailable.
 - Run desktop acceptance checks for exact emoji sequences, letter variants,
   keyboard layouts, held modifiers, focus changes, repeated insertion, clipboard
   preservation, mixed DPI, emoji fonts, and accessibility.
-- Test representative native, browser, and Electron applications on the GNOME 46
-  Wayland reference session. Include Qt and XWayland cases to document limits. Record denied or unavailable integration as
-  unverified or unsupported rather than passed.
+- Test representative GTK, Qt, browser and Electron clients on GNOME Wayland.
+  Record whether each tested application is native Wayland or XWayland.
 - Begin with one distribution package and a defined dependency baseline.
   Evaluate AppImage or Flatpak after desktop integration works; do not assume
   packaging removes compositor or permission limitations.
@@ -223,11 +214,11 @@ permissions are unavailable.
   documents, and release evidence with Linux commands and verified limitations.
 
 **Completion criterion:** a reproducible Linux package, passing shared tests on
-both platforms, and a published acceptance matrix for the GNOME Wayland reference platform.
+Windows and Linux, and a published compatibility matrix for the GNOME Wayland
+reference session.
 
-## First implementation milestone
+## Next milestone
 
-Deliver the GJS shortcut, one-choice GTK picker, D-Bus round trip and
-clipboard-preserving input-method submission prototype on Ubuntu 24.04 /
-GNOME 46 / Wayland. Record exact delivery, focus restoration, explicit copy
-and compatibility results before implementing the full picker.
+Connect the GTK picker to the shared C++ catalog and letter variants, starting
+with search and keyboard selection. Keep the verified GNOME Wayland activation,
+insertion and explicit-copy behavior throughout the frontend work.

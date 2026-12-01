@@ -1,7 +1,8 @@
 # Local profile format
 
-The runtime uses `%LOCALAPPDATA%\SwashMoji\profile.tsv`. All profile tests pass an
-isolated directory explicitly; they never resolve or change the user's profile.
+The Windows runtime uses `%LOCALAPPDATA%\SwashMoji\profile.tsv`. The Linux core
+accepts an explicit directory and uses the same UTF-8 format and UTF-16 field
+limits. All profile tests pass isolated directories.
 
 ## Version 9
 
@@ -119,9 +120,11 @@ Aliases and settings are preserved. The runtime passes its loaded catalog to
 `ProfileStorage::Load`; codec-only consumers may omit that catalog.
 
 Migration atomically writes version 9 and backs up the previous complete file.
-A failed write leaves the previous format on disk, retains the migrated values
-in memory, and reports unsaved state. Retrying does not double counts. Unsupported
-future versions remain read-only.
+A failure before replacement leaves the previous format on disk. A Linux
+directory synchronization failure leaves the durability of the replacement
+unconfirmed. Both failures retain migrated values in memory and report unsaved
+state. Retrying does not double counts. Unsupported future versions remain
+read-only.
 
 When both the primary and backup profiles are absent, import each legacy
 `settings.txt`, `history.txt`, and `usage.txt` from the SwashMoji directory. For a
@@ -133,7 +136,8 @@ profile is the migration marker; later launches do not reimport or add counts.
 
 The storage adapter validates the serialized profile, writes and flushes a
 uniquely named temporary file in the destination directory, closes it, then
-replaces the destination with a same-directory write-through rename. Before
+replaces the destination by renaming it. Windows uses write-through replacement.
+Linux synchronizes the file before rename and the directory afterward. Before
 replacing a valid primary, it atomically saves that complete primary as
 `profile.tsv.bak`. Temporary files left by an interrupted process are ignored on
 load. Failed live writes clean up their own temporary files.

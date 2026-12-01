@@ -1,12 +1,17 @@
 #include "insertion.h"
+#include "text.h"
 #include <algorithm>
 
 namespace SwashMoji {
 bool ValidInputText(const std::wstring& text) {
-    if (text.empty() || text.size() > 4096) return false;
+    if (text.empty() || Utf16Length(text) > 4096) return false;
     for (size_t i = 0; i < text.size(); ++i) {
         const auto unit = static_cast<unsigned int>(text[i]);
-        if (!unit || unit > 0xFFFF) return false;
+        if constexpr (sizeof(wchar_t) == 4) {
+            if (!unit || unit > 0x10FFFF || (unit >= 0xD800 && unit <= 0xDFFF)) return false;
+            continue;
+        }
+        if (!unit) return false;
         if (unit >= 0xD800 && unit <= 0xDBFF) {
             if (++i == text.size() || text[i] < 0xDC00 || text[i] > 0xDFFF) return false;
         } else if (unit >= 0xDC00 && unit <= 0xDFFF) return false;
@@ -32,11 +37,22 @@ InsertionOutcome InsertText(InputPlatform& platform, const InputTarget& target, 
         }
     }
     std::vector<KeyEvent> events;
-    events.reserve(text.size() * 2 + modifiers.size() * 2);
+    events.reserve(Utf16Length(text) * 2 + modifiers.size() * 2);
     for (const auto key : modifiers) events.push_back(Modifier(key, true));
-    for (const auto unit : text) {
-        events.push_back({static_cast<std::uint16_t>(unit), true, false, false});
-        events.push_back({static_cast<std::uint16_t>(unit), true, true, false});
+    const auto appendUnit = [&events](std::uint16_t unit) {
+        events.push_back({unit, true, false, false});
+        events.push_back({unit, true, true, false});
+    };
+    for (const auto character : text) {
+        auto unit = static_cast<unsigned int>(character);
+        if constexpr (sizeof(wchar_t) == 4) {
+            if (unit > 0xFFFF) {
+                unit -= 0x10000;
+                appendUnit(static_cast<std::uint16_t>(0xD800 + (unit >> 10)));
+                unit = 0xDC00 + (unit & 0x3FF);
+            }
+        }
+        appendUnit(static_cast<std::uint16_t>(unit));
     }
     for (const auto key : modifiers) events.push_back(Modifier(key, false));
 

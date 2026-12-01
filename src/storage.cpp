@@ -1,10 +1,9 @@
-#include <windows.h>
+#include "platform.h"
 #include "storage.h"
 #include "letter_variants.h"
 #include "catalog.h"
 #include "text.h"
 #include <algorithm>
-#include <atomic>
 #include <charconv>
 #include <fstream>
 #include <limits>
@@ -136,24 +135,6 @@ Profile ImportLegacy(const std::filesystem::path& directory, const std::filesyst
         if (!profile.usage.count(glyph)) profile.usage[glyph] = 1;
     }
     return profile;
-}
-
-// Write-through temp files and same-directory rename leave either the previous
-// complete destination or the new complete destination. Failed temps are removed.
-bool AtomicWrite(const std::filesystem::path& destination, const std::string& bytes) {
-    static std::atomic<unsigned long> sequence{};
-    auto temporary = destination;
-    temporary += L".tmp." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(++sequence);
-    HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    DWORD written{};
-    bool ok = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size();
-    if (ok) ok = FlushFileBuffers(file) != FALSE;
-    if (!CloseHandle(file)) ok = false;
-    if (ok) ok = MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-    if (!ok) DeleteFileW(temporary.c_str());
-    return ok;
 }
 }
 
@@ -290,13 +271,13 @@ DecodedProfile DecodeProfile(const std::string& bytes) {
             std::wstring query;
             valid = fields.size() == 5 && Unescape(fields[1], query) && readTarget(2, id) && Number(fields[4], number) && number;
             query = NormalizePhrase(query);
-            valid = valid && !query.empty() && query.size() <= kMaxQueryLength && result.profile.queryChoices.size() < kMaxQueryChoices;
+            valid = valid && !query.empty() && Utf16Length(query) <= kMaxQueryLength && result.profile.queryChoices.size() < kMaxQueryChoices;
             if (valid) valid = queryKeys.insert({query, id}).second;
             if (valid) result.profile.queryChoices.push_back({query, id, number});
         } else if (valid && fields[0] == "alias" && version >= 2) {
             std::wstring phrase, value;
             valid = fields.size() == 4 && Unescape(fields[1], phrase) && !phrase.empty() &&
-                phrase.size() <= kMaxAliasLength && Unescape(fields[3], value) && !value.empty() &&
+                Utf16Length(phrase) <= kMaxAliasLength && Unescape(fields[3], value) && !value.empty() &&
                 (fields[2] == "emoji" || fields[2] == "combination") && result.profile.aliases.size() < kMaxAliases;
             const auto key = NormalizePhrase(phrase);
             valid = valid && !key.empty() && !result.profile.aliases.count(key);
@@ -354,7 +335,7 @@ bool WriteProfileExport(const std::filesystem::path& path, const Profile& profil
     }
     std::error_code error;
     if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
-    if (error || !AtomicWrite(path, bytes)) {
+    if (error || !Platform::AtomicWrite(path, bytes)) {
         diagnostic = L"Could not write the selected profile file.";
         return false;
     }
@@ -455,11 +436,11 @@ bool ProfileStorage::Save(const Profile& profile, std::wstring& diagnostic) {
     }
     // Never replace a good backup with a corrupt primary recovered at startup.
     if (old.format == ProfileFormat::Valid && !old.skippedRecords &&
-        !AtomicWrite(directory_ / L"profile.tsv.bak", oldBytes)) {
+        !Platform::AtomicWrite(directory_ / L"profile.tsv.bak", oldBytes)) {
         diagnostic = L"Cannot save the profile backup. Changes remain in memory.";
         return false;
     }
-    if (!AtomicWrite(directory_ / L"profile.tsv", bytes)) {
+    if (!Platform::AtomicWrite(directory_ / L"profile.tsv", bytes)) {
         diagnostic = L"Cannot save the profile. Changes remain in memory.";
         return false;
     }

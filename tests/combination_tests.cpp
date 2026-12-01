@@ -1,4 +1,8 @@
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include "personalization.h"
 #include "catalog.h"
 #include "storage.h"
@@ -68,7 +72,12 @@ int main(int argc, char** argv) {
         const auto v3 = DecodeProfile("SwashMoji\t3\nsetting\tskin_tone\t5\nend\t1\n");
         CHECK(v3.format == ProfileFormat::Valid && v3.profile.settings.skinTone == 5);
         CHECK(DecodeProfile(EncodeProfile(v3.profile)).version == 9);
-        const auto directory = std::filesystem::current_path() / (L"combination-storage-test-" + std::to_wstring(GetCurrentProcessId()));
+#ifdef _WIN32
+        const auto pid = GetCurrentProcessId();
+#else
+        const auto pid = getpid();
+#endif
+        const auto directory = std::filesystem::current_path() / ("combination-storage-test-" + std::to_string(pid));
         CHECK(!std::filesystem::exists(directory)); CHECK(std::filesystem::create_directory(directory));
         const std::string legacy = "SwashMoji\t3\nsetting\tskin_tone\t5\nend\t1\n";
         { std::ofstream out(directory / L"profile.tsv", std::ios::binary); out << legacy; CHECK(out.good()); }

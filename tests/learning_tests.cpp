@@ -7,6 +7,7 @@
 #include <sstream>
 #include <algorithm>
 #include <limits>
+#include <climits>
 #include <set>
 
 using namespace SwashMoji;

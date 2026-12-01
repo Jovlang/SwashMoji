@@ -31,6 +31,23 @@ under the build directory and must not touch the real SwashMoji or WinMoji profi
 Run the build and relevant suites for code changes; documentation-only changes
 need link and content checks, not compilation.
 
+## Build the Linux core
+
+Install a C++17 compiler, CMake, Ninja and the ICU development package
+(`libicu-dev` on Ubuntu). From the repository root, build and run the shared
+tests.
+
+```sh
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux
+ctest --test-dir build-linux --output-on-failure
+```
+
+The GNOME Wayland prototype uses the Shell extension and GTK picker. See the
+[Linux plan and prototype commands](LINUX.md#gnome-wayland-prototype).
+
+## Catalog and desktop checks
+
 Catalog generator tests need Python 3.10 or later. If discovery fails, set the
 executable path before configuring:
 

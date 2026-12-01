@@ -80,7 +80,8 @@ when ordinary results are absent. Curated/personal phrases retain their locale-n
 fallback. Partial aliases use the corresponding prefix/token classes. Existing
 query learning and recency/usage break ties within a class; see [learning.md](learning.md).
 
-Text uses Windows NFKC normalization and invariant Unicode lowercase conversion.
+Text uses NFKC normalization and locale-independent Unicode lowercase. Windows
+uses its native APIs. The Linux core uses ICU with simple lowercase mappings.
 Letters and digits form words; punctuation and whitespace become word boundaries.
 All words are retained. Æ, ø, å and accents are preserved; composed/decomposed
 forms compare equally. English inflection rules apply only to English fields.

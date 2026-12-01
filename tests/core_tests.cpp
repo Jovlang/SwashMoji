@@ -8,6 +8,21 @@
 
 using namespace SwashMoji;
 
+void UnicodeBoundaries() {
+    const std::wstring glyph = L"🧑🏽‍🚀";
+    CHECK(Utf8ToWide("🧑🏽‍🚀") == glyph);
+    CHECK(WideToUtf8(glyph) == "🧑🏽‍🚀");
+    CHECK(Utf16Length(glyph) == 7);
+    CHECK(Utf8ToWide("\xED\xA0\x80").empty()); // UTF-8 encoding of a surrogate.
+    CHECK(Utf8ToWide("\xF4\x90\x80\x80").empty()); // Above Unicode range.
+    CHECK(WideToUtf8(std::wstring(1, 0xD800)).empty());
+    CHECK(NormalizePhrase(L"ＦＩ  Å  Cafe\u0301  １２") == L"fi å café 12");
+    CHECK(Utf16Less(L"🚀", L"\uE000"));
+    CHECK(!Utf16Less(L"\uE000", L"🚀"));
+    CHECK(SkinToneIndex(glyph) == 3);
+    CHECK(SkinToneFamilyKey(glyph) == L"🧑‍🚀");
+}
+
 void LocalizedNames() {
     Emoji emoji;
     CHECK(FormatEmojiDisplayName(emoji).empty());
@@ -228,7 +243,7 @@ void BundledCatalog(const std::filesystem::path& path) {
 
 int main(int argc, char** argv) {
     try {
-        LocalizedNames(); PreferredSearchLanguages(); SearchBehavior(); CatalogIdentity(); Personalization();
+        UnicodeBoundaries(); LocalizedNames(); PreferredSearchLanguages(); SearchBehavior(); CatalogIdentity(); Personalization();
         CHECK(argc == 2);
         BundledCatalog(std::filesystem::u8path(argv[1]));
         std::cout << "Catalog, search, stable identity and history checks passed.\n";
