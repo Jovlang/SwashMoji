@@ -9,25 +9,33 @@ operation stays offline.
 Defer Xorg, other desktop environments and other GNOME Shell versions. Preserve
 the native Windows application and its build workflow.
 
-## GNOME Wayland prototype
+## GNOME Wayland picker
 
-On Ubuntu 24.04 with GNOME 46 on Wayland, install the GJS, GTK4 and libadwaita
-introspection packages if needed.
+On Ubuntu 24.04 with GNOME 46 on Wayland, install the build tools and runtime
+packages if needed. From the repository root, build and package the extension,
+catalog and search helper together.
 
 ```sh
-sudo apt install gjs gir1.2-gtk-4.0 gir1.2-adw-1 gnome-shell
+sudo apt install build-essential cmake ninja-build libicu-dev \
+  gjs gir1.2-gtk-4.0 gir1.2-adw-1 gnome-shell
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux --target swashmoji-catalog
 bundle_dir=$(mktemp -d)
 gnome-extensions pack --extra-source=picker.js --extra-source=protocol.js \
-  --out-dir="$bundle_dir" linux
-gnome-extensions install "$bundle_dir/swashmoji@jovlang.shell-extension.zip"
+  --extra-source=swashmoji-catalog --extra-source=emojis.txt \
+  --extra-source=intent_phrases.tsv --extra-source=LICENSE --extra-source=UNICODE_LICENSE.txt \
+  --out-dir="$bundle_dir" build-linux/gnome-extension
+gnome-extensions install --force "$bundle_dir/swashmoji@jovlang.shell-extension.zip"
 ```
 
 Sign out and back into the Wayland session so GNOME discovers the extension,
-then run `gnome-extensions enable swashmoji@jovlang`. Open a native GTK text field
-and use **Alt+E** for 🚀 or **Alt+I** for ü. Select the choice with Enter or a
-click. **Copy instead** or **Shift+Enter** copies explicitly. To try the picker
-without the extension, run `gjs -m linux/picker.js` for emoji or
-`gjs -m linux/picker.js letters` for letters.
+then run `gnome-extensions enable swashmoji@jovlang`. Use **Alt+E** to search
+emoji across the catalog's six languages. Use **Alt+I** to browse all letter
+variants, type a case-sensitive base letter to filter, or type `$` for
+currencies. Up and Down select a result while search keeps focus. Press Enter
+or double-click a result to insert. Use **Shift+Enter** or **Copy instead** to copy.
+For a standalone copy-only picker, run
+`gjs -m build-linux/gnome-extension/picker.js` with optional mode `letters`.
 
 The picker places its window near the pointer within the target monitor's work
 area. The extension checks the original Wayland window and Shell input context
@@ -37,13 +45,16 @@ controls delivery and which text field is focused within the window.
 
 Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
 
-## Prototype scope
+## Current scope
 
-The prototype uses a GTK4/libadwaita picker implemented with GJS. Each shortcut
-launches a local picker process with a single-use request that expires after
-90 seconds. Submissions are restricted to the launched process and the choice
-for that mode. There is no profile access. The catalog, search, learning, and
-production picker are later milestones.
+Each shortcut launches the GTK4/libadwaita picker with a single-use request
+that expires after 90 seconds. The extension verifies the sender's process
+and request ID and checks the payload before restoring focus. The picker uses
+one local C++ search helper per window. The helper loads the catalog and intent
+phrases once, then serves queries over pipes using `SwashMojiCore`. A changed
+query selects its highest-ranked result. Display names use the default English
+and Norwegian preferences. Profile access, learning and persistent settings
+are later milestones.
 
 ## Verify with a GTK text field
 
@@ -53,17 +64,18 @@ clipboard reads to the terminal.
 
 1. Focus the test field and press **Ctrl+J** to replace the clipboard with
    `sentinel`. Press **Ctrl+B** to confirm it.
-2. Press **Alt+E**, then **Enter**. Check that the picker closes, the test window
+2. Press **Alt+E**, type `razzo`, then press **Enter**. Check that the picker closes, the test window
    regains focus and the fixture prints `ENTRY=🚀` once. Press **Ctrl+B** and
    check for `CLIP=sentinel`.
-3. Press **Alt+I**, then **Enter**. Check for `ENTRY=🚀ü` once and
+3. Press **Alt+I**, type `au`, then press **Down** and **Enter**. The `u`
+   replaces `a`. Check for `ENTRY=🚀ú` once and
    `CLIP=sentinel` on the next **Ctrl+B**.
-4. Press **Alt+E**, then **Shift+Enter**. After the picker closes, press
-   **Ctrl+B**. Expect `CLIP=🚀` with no additional `ENTRY` log.
+4. Press **Alt+E**, type `bra jobbet`, then press **Shift+Enter**. After the
+   picker closes, press **Ctrl+B**. Expect `CLIP=👏` with no additional `ENTRY` log.
 5. Press **Ctrl+J**, then **Tab** to focus the noneditable button. Open the
-   picker again and press **Enter** twice, then **Escape**. After returning to
+   picker again, type `rocket` and press **Enter** twice, then **Escape**. After returning to
    the test window, **Ctrl+B** should still report `CLIP=sentinel`. Open the
-   picker again and use **Shift+Enter**. Expect `CLIP=🚀` without a text change.
+   picker again, type `rocket` and use **Shift+Enter**. Expect `CLIP=🚀` without a text change.
 
 ## Native Wayland and XWayland compatibility
 
@@ -103,6 +115,11 @@ The nested GTK check also confirmed that repeated Enter leaves the clipboard
 unchanged when the target has no editable context. Shift+Enter still copies.
 The isolated session could not initialize Mutter's XWayland services, so the
 automated copy-only check used a native Wayland window with noneditable focus.
+
+With the searchable picker, the nested GTK fixture received `🚀` from
+`razzo` and `ú` from the second result for `u`. Both insertions preserved
+the clipboard sentinel. Copying the top result for `bra jobbet` produced
+`👏` without changing the entry.
 
 Continue testing shortcut conflicts, caret placement and multi-monitor behavior
 on the reference GNOME Wayland session.
@@ -219,6 +236,6 @@ reference session.
 
 ## Next milestone
 
-Connect the GTK picker to the shared C++ catalog and letter variants, starting
-with search and keyboard selection. Keep the verified GNOME Wayland activation,
-insertion and explicit-copy behavior throughout the frontend work.
+Connect the picker to isolated profile storage and session ranking snapshots.
+Keep the verified GNOME Wayland activation, insertion and explicit-copy behavior
+throughout the frontend work.

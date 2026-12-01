@@ -5,7 +5,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {choices, PATH, XML} from './protocol.js';
+import {validPayload, PATH, XML} from './protocol.js';
 
 const SHORTCUTS = [
     ['open-emoji', 'emoji'],
@@ -125,7 +125,7 @@ export default class SwashMoji extends Extension {
 
     SubmitAsync([id, text], invocation) {
         const request = this._request;
-        if (!request || request.id !== id || choices.get(request.mode).text !== text ||
+        if (!request || request.id !== id || !validPayload(request.mode, text) ||
             request.checking || request.invocation) {
             invocation.return_value(new GLib.Variant('(s)', ['expired']));
             return;

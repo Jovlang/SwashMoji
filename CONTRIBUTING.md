@@ -44,7 +44,7 @@ ctest --test-dir build-linux --output-on-failure
 ```
 
 The GNOME Wayland prototype uses the Shell extension and GTK picker. See the
-[Linux plan and prototype commands](LINUX.md#gnome-wayland-prototype).
+[Linux plan and picker commands](LINUX.md#gnome-wayland-picker).
 
 ## Catalog and desktop checks
 

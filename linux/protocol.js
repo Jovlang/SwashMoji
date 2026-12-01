@@ -11,7 +11,15 @@ export const XML = `
   </interface>
 </node>`;
 
-export const choices = new Map([
-    ['emoji', {text: '🚀', label: '🚀 Rocket'}],
-    ['letters', {text: 'ü', label: 'ü'}],
-]);
+export function validMode(mode) {
+    return mode === 'emoji' || mode === 'letters';
+}
+
+export function validPayload(mode, text) {
+    return text.length > 0 && text.length <= 64 &&
+        !Array.from(text).some(character => {
+            const code = character.codePointAt(0);
+            return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+        }) &&
+        (mode === 'emoji' || (mode === 'letters' && Array.from(text).length === 1));
+}

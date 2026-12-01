@@ -74,6 +74,22 @@ configure_file(LICENSE LICENSE COPYONLY)
 configure_file(third_party/UNICODE_LICENSE.txt UNICODE_LICENSE.txt COPYONLY)
 
 if(NOT WIN32)
+  set(extension_dir "${CMAKE_CURRENT_BINARY_DIR}/gnome-extension")
+  foreach(file extension.js metadata.json picker.js protocol.js
+               schemas/org.gnome.shell.extensions.swashmoji.gschema.xml)
+    configure_file("linux/${file}" "${extension_dir}/${file}" COPYONLY)
+  endforeach()
+  foreach(file emojis.txt intent_phrases.tsv LICENSE third_party/UNICODE_LICENSE.txt)
+    get_filename_component(filename "${file}" NAME)
+    configure_file("${file}" "${extension_dir}/${filename}" COPYONLY)
+  endforeach()
+  add_executable(swashmoji-catalog linux/catalog_query.cpp)
+  target_link_libraries(swashmoji-catalog PRIVATE SwashMojiCore)
+  set_target_properties(swashmoji-catalog PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${extension_dir}")
+  if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+    add_test(NAME gnome_catalog COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_catalog_test.py" "$<TARGET_FILE:swashmoji-catalog>" "${extension_dir}")
+  endif()
   return()
 endif()
 
