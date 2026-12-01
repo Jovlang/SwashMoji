@@ -15,27 +15,29 @@ std::string Field(const std::wstring& text) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3) return 2;
-    const std::string_view mode = argv[1];
-    if (mode != "emoji" && mode != "letters") return 2;
-
+    if (argc != 2) return 2;
+    const auto directory = std::filesystem::path(argv[1]);
+    std::ifstream emojis(directory / "emojis.txt", std::ios::binary);
+    std::ifstream intents(directory / "intent_phrases.tsv", std::ios::binary);
     SwashMoji::Catalog catalog;
-    if (mode == "emoji") {
-        const auto directory = std::filesystem::path(argv[2]);
-        std::ifstream emojis(directory / "emojis.txt", std::ios::binary);
-        std::ifstream intents(directory / "intent_phrases.tsv", std::ios::binary);
-        if (!catalog.Load(emojis) || !catalog.LoadIntents(intents)) {
-            std::cerr << "Could not read the SwashMoji catalog or intent phrases.\n";
-            return 1;
-        }
+    if (!catalog.Load(emojis) || !catalog.LoadIntents(intents)) {
+        std::cerr << "Could not read the SwashMoji catalog or intent phrases.\n";
+        return 1;
     }
 
     const SwashMoji::Profile profile;
     std::string request;
     while (std::getline(std::cin, request)) {
-        const bool valid = request.size() <= 4096 && request.find('\0') == std::string::npos;
-        const auto query = valid ? SwashMoji::Utf8ToWide(request) : std::wstring{};
-        if (valid && (request.empty() || !query.empty())) {
+        const auto separator = request.find('\t');
+        const auto mode = std::string_view(request).substr(0, separator);
+        if (separator == std::string::npos || (mode != "emoji" && mode != "letters") ||
+            request.size() > 4096 || request.find('\0') != std::string::npos) {
+            std::cout << '\n' << std::flush;
+            continue;
+        }
+        const auto bytes = request.substr(separator + 1);
+        const auto query = SwashMoji::Utf8ToWide(bytes);
+        if (bytes.empty() || !query.empty()) {
             const auto results = mode == "emoji" ? SwashMoji::Search(catalog, profile, query) :
                 SwashMoji::SearchLetterVariants(query, profile.letterUsage, profile.letterHistory,
                                                 profile.settings.sortByUsage);

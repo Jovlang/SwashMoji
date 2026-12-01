@@ -37,9 +37,13 @@ or double-click a result to insert. Use **Shift+Enter** or **Copy instead** to c
 For a standalone copy-only picker, run
 `gjs -m build-linux/gnome-extension/picker.js` with optional mode `letters`.
 
-The picker places its window near the pointer within the target monitor's work
-area. The extension checks the original Wayland window and Shell input context
-before submitting. The Shell API reports submission only. The target application
+The extension positions the picker near the text caret inside the target
+monitor's work area. It prefers the Shell input method's cursor-location signal.
+GNOME 46's private `_cursorRect` is an optional fallback and must describe a
+rectangle inside the focused window that changed since the last focus transition.
+When a usable caret position is unavailable, placement follows the pointer.
+The extension checks the original Wayland window and Shell input context before
+submitting. The Shell API reports submission only. The target application
 controls delivery and which text field is focused within the window.
 [Mutter 46.2 Wayland text input implementation](https://github.com/GNOME/mutter/blob/46.2/src/wayland/meta-wayland-text-input.c).
 
@@ -47,14 +51,17 @@ Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
 
 ## Current scope
 
-Each shortcut launches the GTK4/libadwaita picker with a single-use request
-that expires after 90 seconds. The extension verifies the sender's process
-and request ID and checks the payload before restoring focus. The picker uses
-one local C++ search helper per window. The helper loads the catalog and intent
-phrases once, then serves queries over pipes using `SwashMojiCore`. A changed
-query selects its highest-ranked result. Display names use the default English
-and Norwegian preferences. Profile access, learning and persistent settings
-are later milestones.
+Enabling the extension starts one resident GTK4/libadwaita picker and one
+local C++ search helper. The helper loads the catalog and intent phrases once
+and keeps the normalized search data in memory. It serves both picker modes
+over pipes using `SwashMojiCore`. The picker caches the initial results for
+both modes and reuses the window, search field and virtualized result list.
+Dismissal hides the window and the next activation resets its query and
+selection. Each activation still has its own single-use request that expires
+after 90 seconds. The extension verifies the sender's process and request ID
+and checks the payload before restoring focus. Display names use the default
+English and Norwegian preferences. Profile access, learning and persistent
+settings are later milestones.
 
 ## Verify with a GTK text field
 
@@ -120,6 +127,10 @@ With the searchable picker, the nested GTK fixture received `🚀` from
 `razzo` and `ú` from the second result for `u`. Both insertions preserved
 the clipboard sentinel. Copying the top result for `bra jobbet` produced
 `👏` without changing the entry.
+
+The resident picker repeated these flows using the same GTK and catalog
+processes. An editable GTK target supplied a caret anchor. A noneditable target
+used the pointer fallback.
 
 Continue testing shortcut conflicts, caret placement and multi-monitor behavior
 on the reference GNOME Wayland session.

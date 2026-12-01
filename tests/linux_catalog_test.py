@@ -5,18 +5,18 @@ import sys
 import unittest
 
 
-def query(mode, *texts):
+def query(*requests):
     binary, directory = sys.argv[1:3]
     result = subprocess.run(
-        [binary, mode, directory],
-        input=b"".join(text + b"\n" for text in texts),
+        [binary, directory],
+        input=b"".join(mode.encode() + b"\t" + text + b"\n" for mode, text in requests),
         check=True,
         capture_output=True,
         timeout=15,
     )
     lines = result.stdout.decode("utf-8").split("\n")
     assert lines.pop() == ""
-    assert len(lines) == len(texts)
+    assert len(lines) == len(requests)
     replies = []
     for line in lines:
         fields = line.split("\t") if line else []
@@ -26,9 +26,18 @@ def query(mode, *texts):
 
 
 class CatalogTest(unittest.TestCase):
+    def test_switches_modes_in_one_process(self):
+        rocket, upper, invalid, intent = query(
+            ("emoji", b"razzo"), ("letters", b"U"), ("invalid", b"x"), ("emoji", b"bra jobbet")
+        )
+        self.assertEqual(rocket[0][0], "🚀")
+        self.assertEqual(upper[0][0], "Ü")
+        self.assertEqual(invalid, [])
+        self.assertEqual(intent[0][0], "👏")
+
     def test_multilingual_names_intents_and_exact_variant(self):
         english, italian, intent, exact, malformed = query(
-            "emoji", b"rocket", b"razzo", b"bra jobbet", "👍🏽".encode(), b"\xff"
+            *(("emoji", text) for text in (b"rocket", b"razzo", b"bra jobbet", "👍🏽".encode(), b"\xff"))
         )
         self.assertEqual(english[0], ("🚀", "rocket · rakett"))
         self.assertEqual(italian[0], english[0])
@@ -38,7 +47,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_letter_case_currency_and_empty_query(self):
         all_variants, lower, upper, currency, unsupported = query(
-            "letters", b"", b"u", b"U", b"$", b"x"
+            *(("letters", text) for text in (b"", b"u", b"U", b"$", b"x"))
         )
         self.assertEqual(len(lower), 10)
         self.assertEqual(lower[:2], [("ü", "ü"), ("ú", "ú")])

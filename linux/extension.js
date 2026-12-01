@@ -27,6 +27,15 @@ export default class SwashMoji extends Extension {
             if (global.stage.key_focus)
                 this._finish(this._request, 'focus');
         });
+        this._cursorWindow = null;
+        this._previousPrivateCursor = Main.inputMethod._cursorRect;
+        Main.inputMethod.connectObject('cursor-location-changed', (_method, rect) => {
+            const window = global.display.focus_window;
+            if (window?.get_client_type() === Meta.WindowClientType.WAYLAND && Main.inputMethod.currentFocus) {
+                this._cursorWindow = window;
+                this._cursor = {x: rect.get_x(), y: rect.get_y(), width: rect.get_width(), height: rect.get_height()};
+            }
+        }, this);
         this._settings = this.getSettings();
         for (const [name, mode] of SHORTCUTS) {
             const action = Main.wm.addKeybinding(name, this._settings,
@@ -36,6 +45,7 @@ export default class SwashMoji extends Extension {
             else
                 this._bindings.push(name);
         }
+        this._startPicker();
     }
 
     disable() {
@@ -46,6 +56,9 @@ export default class SwashMoji extends Extension {
         if (this._stageSignal)
             global.stage.disconnect(this._stageSignal);
         this._finish(this._request, 'expired');
+        if (this._service)
+            Main.inputMethod.disconnectObject(this);
+        this._stopPicker();
         this._service?.unexport();
         this._service = null;
         this._settings = null;
@@ -53,50 +66,129 @@ export default class SwashMoji extends Extension {
         this._stageSignal = 0;
     }
 
-    _open(mode) {
-        if (this._request) {
-            // The existing picker remains available for copying after invalidation.
-            if (this._request.picker && global.display.focus_window === this._request.picker)
-                return;
-            this._finish(this._request, 'expired');
-        }
-
-        const target = global.display.focus_window;
-        const clientType = target?.get_client_type();
-        const context = clientType === Meta.WindowClientType.WAYLAND &&
-            !global.stage.key_focus && !Main.inputMethod.hasPreedit() ? Main.inputMethod.currentFocus : null;
-        const copyOnly = context ? [] : [clientType === Meta.WindowClientType.X11 ? 'xwayland' : 'unavailable'];
-        const id = GLib.uuid_string_random();
+    _startPicker() {
+        if (this._process)
+            return true;
         try {
-            const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+            const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDIN_PIPE});
             launcher.setenv('GDK_BACKEND', 'wayland', true);
             const process = launcher.spawnv([
                 'gjs', '-m', this.dir.get_child('picker.js').get_path(),
-                mode, Gio.DBus.session.get_unique_name(), id, ...copyOnly,
+                '--resident', Gio.DBus.session.get_unique_name(),
             ]);
-            const request = {
-                id, mode, target, context, pid: Number(process.get_identifier()), picker: null,
-                deadline: 0, restore: 0, invocation: null, checking: false, restoring: false,
-            };
-            this._request = request;
-            request.deadline = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 90, () => {
-                request.deadline = 0;
-                this._finish(request, 'expired');
-                return GLib.SOURCE_REMOVE;
-            });
+            this._process = process;
+            this._pickerControl = new Gio.Cancellable();
             process.wait_async(null, (child, result) => {
                 child.wait_finish(result);
-                this._finish(request, 'expired');
+                if (child !== this._process)
+                    return;
+                this._stopPicker();
+                this._finish(this._request, 'expired');
                 if (!child.get_successful())
                     console.error('SwashMoji picker exited unsuccessfully');
             });
+            return true;
         } catch (error) {
             Main.notify('SwashMoji', 'Could not launch the GTK picker.');
             console.error(error);
+            return false;
         }
     }
 
+    _stopPicker() {
+        const pipe = this._process?.get_stdin_pipe();
+        this._process = null;
+        this._opening = null;
+        this._pickerControl?.cancel();
+        this._pickerControl = null;
+        if (pipe) {
+            try {
+                pipe.close(null);
+            } catch (error) {
+                // An outstanding write closes the pipe in its completion callback.
+                if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.PENDING))
+                    console.error(error);
+            }
+        }
+    }
+
+    _open(mode) {
+        if (this._opening || (this._request?.picker &&
+            global.display.focus_window === this._request.picker))
+            return;
+        this._finish(this._request, 'expired');
+        if (!this._startPicker())
+            return;
+
+        const target = global.display.focus_window;
+        const process = this._process;
+        const pid = Number(process.get_identifier());
+        if (target?.get_pid() === pid)
+            return;
+        const clientType = target?.get_client_type();
+        const context = clientType === Meta.WindowClientType.WAYLAND &&
+            !global.stage.key_focus && !Main.inputMethod.hasPreedit() ? Main.inputMethod.currentFocus : null;
+        const copyOnly = context ? '' : clientType === Meta.WindowClientType.X11 ? 'xwayland' : 'unavailable';
+        const id = GLib.uuid_string_random();
+        const request = {
+            id, mode, target, context, cursor: context ? this._cursorFor(target) : null,
+            pid, picker: null, resize: 0,
+            deadline: 0, restore: 0, invocation: null, checking: false, restoring: false,
+        };
+        this._request = request;
+        request.deadline = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 90, () => {
+            request.deadline = 0;
+            this._finish(request, 'expired');
+            return GLib.SOURCE_REMOVE;
+        });
+
+        this._opening = process;
+        const command = new TextEncoder().encode(`${mode}\t${id}\t${copyOnly}\n`);
+        process.get_stdin_pipe().write_all_async(command, GLib.PRIORITY_DEFAULT, this._pickerControl,
+            (pipe, result) => {
+                try {
+                    pipe.write_all_finish(result);
+                } catch (error) {
+                    if (process === this._process) {
+                        this._stopPicker();
+                        this._finish(request, 'expired');
+                        Main.notify('SwashMoji', 'Could not open the picker.');
+                        console.error(error);
+                    }
+                } finally {
+                    if (this._opening === process)
+                        this._opening = null;
+                    if (process !== this._process && !pipe.is_closed())
+                        pipe.close(null);
+                }
+            });
+    }
+
+    _clearCursor() {
+        this._cursor = null;
+        this._cursorWindow = null;
+        this._previousPrivateCursor = Main.inputMethod._cursorRect;
+    }
+
+    _cursorFor(target) {
+        // GNOME 46 also exposes a private IBus rectangle. It may be absent or
+        // still describe the previous focus. Prefer the compositor signal.
+        const privateCursor = Main.inputMethod._cursorRect;
+        const cursor = this._cursorWindow === target ? this._cursor :
+            privateCursor !== this._previousPrivateCursor ? privateCursor : null;
+        if (!cursor || ![cursor.x, cursor.y, cursor.width, cursor.height].every(Number.isFinite) ||
+            cursor.width < 0 || cursor.height < 0)
+            return null;
+        const {x, y, width, height} = target.get_frame_rect();
+        if (cursor.x < x || cursor.y < y || cursor.x + cursor.width > x + width ||
+            cursor.y + cursor.height > y + height)
+            return null;
+        return {...cursor};
+    }
+
     _focusChanged() {
+        if (this._cursorWindow !== global.display.focus_window)
+            this._clearCursor();
         const request = this._request;
         if (!request)
             return;
@@ -106,21 +198,29 @@ export default class SwashMoji extends Extension {
         if (window && !request.picker && window.get_pid() === request.pid &&
             window.get_client_type() === Meta.WindowClientType.WAYLAND) {
             request.picker = window;
+            request.resize = window.connect('size-changed', () => {
+                if (this._request === request && !request.restoring)
+                    this._place(request);
+            });
             this._place(request);
         } else if (window || request.picker) {
             this._finish(request, 'focus');
         }
     }
 
-    _place({picker, target}) {
+    _place({picker, target, cursor}) {
         const monitor = target?.get_monitor() ?? -1;
         const area = Main.layoutManager.getWorkAreaForMonitor(
             monitor >= 0 ? monitor : global.display.get_current_monitor());
-        const rect = picker.get_frame_rect();
-        const [x, y] = global.get_pointer();
+        const {width, height} = picker.get_frame_rect();
+        const [pointerX, pointerY] = global.get_pointer();
+        const x = cursor?.x ?? pointerX;
+        const bottom = cursor ? cursor.y + cursor.height + 8 : pointerY + 12;
+        const top = cursor && bottom + height > area.y + area.height &&
+            cursor.y - height - 8 >= area.y ? cursor.y - height - 8 : bottom;
         picker.move_frame(false,
-            Math.max(area.x, Math.min(x, area.x + area.width - rect.width)),
-            Math.max(area.y, Math.min(y + 12, area.y + area.height - rect.height)));
+            Math.round(Math.max(area.x, Math.min(x, area.x + area.width - width))),
+            Math.round(Math.max(area.y, Math.min(top, area.y + area.height - height))));
     }
 
     SubmitAsync([id, text], invocation) {
@@ -203,6 +303,8 @@ export default class SwashMoji extends Extension {
             GLib.source_remove(request.deadline);
         if (request.restore)
             GLib.source_remove(request.restore);
+        if (request.resize)
+            request.picker.disconnect(request.resize);
         request.invocation?.return_value(new GLib.Variant('(s)', [status]));
     }
 }

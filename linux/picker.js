@@ -1,14 +1,17 @@
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import Gtk from 'gi://Gtk?version=4.0';
 import {validMode, validPayload, INTERFACE, PATH} from './protocol.js';
 
-const [mode = 'emoji', service, request, copyOnly] = ARGV;
-if (!validMode(mode) || ARGV.length === 2 || ARGV.length > 4 ||
-    (copyOnly !== undefined && copyOnly !== 'xwayland' && copyOnly !== 'unavailable'))
+const resident = ARGV[0] === '--resident';
+const service = resident ? ARGV[1] : null;
+const standaloneMode = ARGV[0] ?? 'emoji';
+if (resident ? ARGV.length !== 2 || !service.startsWith(':') :
+    ARGV.length > 1 || !validMode(standaloneMode))
     throw new Error('Usage: gjs -m picker.js [emoji|letters]');
 
 const errors = {
@@ -37,8 +40,7 @@ app.connect('activate', () => {
     layout.append(content);
     window.set_content(layout);
 
-    const entry = new Gtk.Entry({max_length: mode === 'letters' ? 1 : 256});
-    entry.update_property([Gtk.AccessibleProperty.LABEL], [mode === 'letters' ? 'Base letter or currency symbol' : 'Search emoji']);
+    const entry = new Gtk.Entry();
     const model = Gtk.StringList.new([]);
     const selection = new Gtk.SingleSelection({model});
     const factory = new Gtk.SignalListItemFactory();
@@ -60,16 +62,24 @@ app.connect('activate', () => {
     content.append(message);
     const copy = new Gtk.Button({
         label: service ? 'Copy instead' : 'Copy',
-        visible: mode === 'emoji' || !service || Boolean(copyOnly), sensitive: false,
+        sensitive: false,
     });
     content.append(copy);
 
-    let payloads = [];
+    const modes = resident ? ['emoji', 'letters'] : [standaloneMode];
+    const defaults = new Map();
+    const noResults = [];
+    let session = null;
+    let shown = noResults;
     let pending = false;
-    let insertionError = copyOnly;
+    let insertionError;
     let running = false;
+    let wanted = null;
     let process;
+    let output;
+    let failed = false;
     const cancellable = new Gio.Cancellable();
+    const encoder = new TextEncoder();
 
     function showError(status) {
         insertionError = status;
@@ -79,16 +89,26 @@ app.connect('activate', () => {
     }
 
     function setResults(results, complete) {
-        payloads = results.map(([text]) => text);
-        model.splice(0, model.get_n_items(), results.map(([text, label]) =>
-            mode === 'emoji' && label ? `${text}  ${label}` : text));
+        if (shown !== results) {
+            shown = results;
+            model.splice(0, model.get_n_items(), results.map(result => result.label));
+        }
         if (results.length > 0) {
             selection.set_selected(0);
             list.scroll_to(0, 0, null);
         }
         scroll.set_visible(results.length > 0 || !complete);
-        empty.set_visible(complete && results.length === 0 && mode === 'emoji');
+        empty.set_visible(complete && results.length === 0 && session.mode === 'emoji');
         copy.set_sensitive(results.length > 0 && !pending);
+    }
+
+    function showSearchError() {
+        if (!session)
+            return;
+        setResults(noResults, true);
+        empty.set_visible(false);
+        message.set_label('Could not load the SwashMoji catalog.');
+        message.set_visible(true);
     }
 
     function searchError() {
@@ -96,58 +116,116 @@ app.connect('activate', () => {
             return;
         process?.force_exit();
         process = null;
-        setResults([], true);
-        empty.set_visible(false);
-        message.set_label('Could not load the SwashMoji catalog.');
-        message.set_visible(true);
+        failed = true;
+        showSearchError();
     }
 
-    const encoder = new TextEncoder();
-    let output;
-    function search() {
+    function pumpSearch() {
         if (running || !process)
             return;
+        const warmMode = modes.find(mode => !defaults.has(mode));
+        const job = wanted ?? (warmMode && {mode: warmMode, query: ''});
+        if (!job)
+            return;
+        wanted = null;
         running = true;
-        const query = entry.get_text();
+        const {mode, query} = job;
         const input = process.get_stdin_pipe();
-        input.write_all_async(encoder.encode(query.replace(/[\r\n]/g, ' ') + '\n'),
-            GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+        const line = `${mode}\t${query.replace(/[\r\n]/g, ' ')}\n`;
+        input.write_all_async(encoder.encode(line), GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+            try {
+                stream.write_all_finish(result);
+            } catch {
+                searchError();
+                return;
+            }
+            output.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (reader, readResult) => {
+                running = false;
                 try {
-                    stream.write_all_finish(result);
+                    const [response] = reader.read_line_finish_utf8(readResult);
+                    if (response === null)
+                        throw new Error('Catalog helper exited');
+                    const fields = response ? response.split('\t') : [];
+                    const results = [];
+                    for (let index = 0; index + 1 < fields.length; index += 2) {
+                        const [text, name] = [fields[index], fields[index + 1]];
+                        if (validPayload(mode, text))
+                            results.push({text, label: mode === 'emoji' && name ? `${text}  ${name}` : text});
+                    }
+                    if (!query)
+                        defaults.set(mode, results);
+                    if (session?.mode === mode && entry.get_text() === query) {
+                        if (wanted?.mode === mode && wanted.query === query)
+                            wanted = null;
+                        setResults(results, true);
+                    }
+                    pumpSearch();
                 } catch {
                     searchError();
-                    return;
                 }
-                output.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (reader, readResult) => {
-                    running = false;
-                    try {
-                        const [line] = reader.read_line_finish_utf8(readResult);
-                        if (line === null)
-                            throw new Error('Catalog helper exited');
-                        if (query !== entry.get_text()) {
-                            search();
-                            return;
-                        }
-                        const fields = line ? line.split('\t') : [];
-                        const results = [];
-                        for (let index = 0; index + 1 < fields.length; index += 2)
-                            if (validPayload(mode, fields[index]))
-                                results.push([fields[index], fields[index + 1]]);
-                        setResults(results, true);
-                    } catch {
-                        searchError();
-                    }
-                });
             });
+        });
     }
 
-    entry.connect('changed', () => {
-        setResults([], false);
-        search();
-    });
+    function search() {
+        if (!session)
+            return;
+        if (failed) {
+            showSearchError();
+            return;
+        }
+        const {mode} = session;
+        const query = entry.get_text();
+        const cached = !query ? defaults.get(mode) : undefined;
+        wanted = cached ? null : {mode, query};
+        setResults(cached ?? noResults, Boolean(cached));
+        pumpSearch();
+    }
+
+    entry.connect('changed', search);
+
+    function dismiss() {
+        session = null;
+        wanted = null;
+        if (resident)
+            window.set_visible(false);
+        else
+            window.close();
+    }
+
+    function shutdown() {
+        session = null;
+        cancellable.cancel();
+        process?.force_exit();
+        process = null;
+        window.destroy();
+        if (resident)
+            app.release();
+    }
+
+    function open(mode, id, copyOnly) {
+        session = {mode, id};
+        pending = false;
+        insertionError = undefined;
+        entry.set_sensitive(true);
+        list.set_sensitive(true);
+        copy.set_visible(mode === 'emoji' || !resident || Boolean(copyOnly));
+        message.set_visible(false);
+        if (copyOnly)
+            showError(copyOnly);
+        entry.update_property([Gtk.AccessibleProperty.LABEL],
+            [mode === 'letters' ? 'Base letter or currency symbol' : 'Search emoji']);
+        if (entry.get_text())
+            entry.set_text('');
+        else
+            search();
+        entry.set_max_length(mode === 'letters' ? 1 : 256);
+        window.present();
+        entry.grab_focus();
+    }
 
     function copySelection() {
-        const text = payloads[selection.get_selected()];
+        const text = shown[selection.get_selected()]?.text;
         if (pending || !text)
             return;
         const clipboard = window.get_clipboard();
@@ -167,33 +245,36 @@ app.connect('activate', () => {
             clipboard.disconnect(changed);
             app.release();
         });
-        window.close();
+        dismiss();
     }
 
     function activateSelection() {
-        const text = payloads[selection.get_selected()];
-        if (pending || !text || insertionError)
+        const text = shown[selection.get_selected()]?.text;
+        if (!session || pending || !text || insertionError)
             return;
         if (!service) {
             copySelection();
             return;
         }
+        const requested = session;
         pending = true;
         entry.set_sensitive(false);
         list.set_sensitive(false);
         copy.set_sensitive(false);
         Gio.DBus.session.call(service, PATH, INTERFACE, 'Submit',
-            new GLib.Variant('(ss)', [request, text]), new GLib.VariantType('(s)'),
+            new GLib.Variant('(ss)', [requested.id, text]), new GLib.VariantType('(s)'),
             Gio.DBusCallFlags.NO_AUTO_START, 3000, null, (bus, result) => {
-                pending = false;
                 let status;
                 try {
                     [status] = bus.call_finish(result).deepUnpack();
                 } catch {
                     status = 'unknown';
                 }
+                if (requested !== session)
+                    return;
+                pending = false;
                 if (status === 'submitted') {
-                    window.close();
+                    dismiss();
                 } else {
                     entry.set_sensitive(true);
                     list.set_sensitive(true);
@@ -204,7 +285,7 @@ app.connect('activate', () => {
             });
     }
     list.connect('activate', (_list, position) => {
-        if (position >= payloads.length)
+        if (position >= shown.length)
             return;
         selection.set_selected(position);
         if (service)
@@ -214,6 +295,10 @@ app.connect('activate', () => {
     window.connect('close-request', () => {
         if (pending)
             return true;
+        if (resident) {
+            dismiss();
+            return true;
+        }
         cancellable.cancel();
         process?.force_exit();
         return false;
@@ -223,7 +308,8 @@ app.connect('activate', () => {
     keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE);
     keys.connect('key-pressed', (_controller, key, _code, state) => {
         if (key === Gdk.KEY_Escape) {
-            window.close();
+            if (!pending)
+                dismiss();
             return true;
         }
         if (key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) {
@@ -235,14 +321,14 @@ app.connect('activate', () => {
         }
         const focused = window.get_focus();
         const editing = focused === entry || focused?.is_ancestor(entry);
-        if (editing && payloads.length && (key === Gdk.KEY_Up || key === Gdk.KEY_Down)) {
-            const index = Math.max(0, Math.min(payloads.length - 1,
+        if (editing && shown.length && (key === Gdk.KEY_Up || key === Gdk.KEY_Down)) {
+            const index = Math.max(0, Math.min(shown.length - 1,
                 selection.get_selected() + (key === Gdk.KEY_Up ? -1 : 1)));
             selection.set_selected(index);
             list.scroll_to(index, 0, null);
             return true;
         }
-        if (editing && mode === 'letters' && !(state & (Gdk.ModifierType.CONTROL_MASK |
+        if (editing && session?.mode === 'letters' && !(state & (Gdk.ModifierType.CONTROL_MASK |
                 Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK))) {
             const character = String.fromCodePoint(Gdk.keyval_to_unicode(key));
             if (/^[a-zA-Z$]$/.test(character)) {
@@ -254,19 +340,42 @@ app.connect('activate', () => {
         return false;
     });
     window.add_controller(keys);
-    if (copyOnly)
-        showError(copyOnly);
-    window.present();
-    entry.grab_focus();
-
     try {
         const directory = Gio.File.new_for_uri(import.meta.url).get_parent();
-        process = Gio.Subprocess.new([directory.get_child('swashmoji-catalog').get_path(), mode, directory.get_path()],
+        process = Gio.Subprocess.new([directory.get_child('swashmoji-catalog').get_path(), directory.get_path()],
             Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
         output = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
-        search();
+        pumpSearch();
     } catch {
         searchError();
+    }
+
+    if (resident) {
+        app.hold();
+        const control = new Gio.DataInputStream({
+            base_stream: new GioUnix.InputStream({fd: 0, close_fd: false}),
+        });
+        function readCommand() {
+            control.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+                let line;
+                try {
+                    [line] = stream.read_line_finish_utf8(result);
+                } catch {
+                    line = null;
+                }
+                if (line === null) {
+                    shutdown();
+                    return;
+                }
+                const [mode, id, reason] = line.split('\t');
+                if (validMode(mode) && id)
+                    open(mode, id, reason);
+                readCommand();
+            });
+        }
+        readCommand();
+    } else {
+        open(standaloneMode, null, '');
     }
 });
 
