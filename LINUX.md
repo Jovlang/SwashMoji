@@ -1,38 +1,53 @@
 # Linux port plan
 
-Build a separate Linux frontend that shares SwashMoji's core, preserving the
-Windows application and its behavior. Prove desktop integration before building
-the full Linux UI. Runtime operation must remain offline.
+Target Ubuntu 24.04 LTS with GNOME Shell 46 on Wayland first. A GNOME Shell
+extension written in GJS provides the primary desktop integration. A native
+GTK4/libadwaita picker connects to it over session D-Bus and uses SwashMoji's
+existing C++17 core. Preserve the native Windows application, its behavior and
+its build workflow. Runtime operation must remain offline.
 
-This is a proposed implementation plan, not a claim of Linux support. No Linux
-build or desktop compatibility checks have been performed for this plan.
+Linux build and desktop support are pending verification. Defer KDE Plasma,
+X11 sessions, other desktop environments and other GNOME Shell versions.
 
-## 1. Prove activation and insertion
+## 1. Prove GNOME activation and insertion
 
-- Test KDE Plasma and GNOME under Wayland, plus an X11 session. Record the exact
-  distribution, desktop, compositor, and portal versions used.
-- Prototype `Alt+E` and `Alt+I`, opening the picker, returning focus, explicit
-  copying, and delivering Unicode text.
-- On Wayland, evaluate the [Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)
-  and permission-based [Remote Desktop input APIs](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html).
-  Check capabilities at runtime. These APIs do not establish universal text
-  insertion or destination identification.
-- Evaluate an X11 backend separately, including shortcut conflicts, keyboard
-  layouts, target identity, focus changes, and Unicode delivery.
-- Provide a launcher or command that desktop shortcuts can invoke when global
-  shortcut registration is unavailable.
-- Never silently replace direct insertion with clipboard paste. Unsupported
-  insertion must offer explicit copying and explain the limitation.
+- Register `Alt+E` and `Alt+I` in the extension for emoji and letter modes.
+  Check conflicts and unregister the bindings on disable. Capture the original
+  external window and available input context before opening the picker. Use
+  caret position where reliable and test a monitor-aware positioning fallback.
+- Open the GTK picker with one test emoji. Send the selection back over D-Bus,
+  restore focus and revalidate the original window and active input context
+  before committing text through GNOME Shell's input method. Cancel on a lost
+  target or intervening user focus change. Verify the Shell 46 APIs on Ubuntu
+  before building the full picker.
+- Record exact OS, Shell and application versions, client backend, input
+  method, placement, focus restoration, exact text received and clipboard
+  outcome. Start with native GTK Wayland text fields.
 
-**Completion criterion:** a compatibility matrix showing which environments
-support clipboard-preserving insertion, which require explicit copying, and
-which aspects of focus restoration and picker positioning are available.
+| Client on GNOME Wayland | Initial direct insertion expectations |
+| --- | --- |
+| Native GTK on Wayland | First acceptance target. Verify representative text controls. |
+| Qt on Wayland | Compatibility depends on the Qt version, backend and IM configuration. Clients that bypass the Shell input context cannot receive this commit. Direct insertion is outside the initial guarantee. |
+| X11 apps under XWayland | X11 clients may use a toolkit IM module or XIM instead of the Shell's Wayland text-input path. Direct insertion is outside the initial guarantee. |
+| Browser and Electron | Verify the actual display backend and input path for each tested application. |
+
+When insertion is unavailable, retain the query and selection, explain the
+outcome and offer **Copy instead** for manual paste. Direct insertion leaves
+the clipboard untouched.
+
+**Completion criterion:** on the reference session, the shortcut opens the
+picker and the selected Unicode text reaches the original supported field
+exactly once with the clipboard intact. Publish the compatibility matrix with
+separate results for direct insertion, explicit copy and unverified cases.
 
 ## 2. Make SwashMojiCore portable
 
 The current CMake configuration rejects Linux and includes Windows adapters in
 `SwashMojiCore`. Unicode normalization, profile writes, localization UI helpers,
-and combination-ID generation also contain Windows dependencies.
+and combination-ID generation also contain Windows dependencies. Reuse
+`src/catalog.cpp`, `src/search.cpp`, `src/ranking.h`, `src/personalization.cpp`
+and `src/picker.cpp`. Isolate platform calls in `src/text.cpp`,
+`src/storage.cpp` and combination-ID generation.
 
 - Separate platform adapters from reusable catalog, search, ranking, learning,
   picker-session state, localization tables, and profile logic. Keep UI
@@ -57,10 +72,11 @@ in the existing technical documentation.
 
 ## 3. Build the Linux picker
 
-Use Qt 6 Widgets as the proposed Linux UI dependency. It offers C++ integration,
-standard controls, accessibility support, and a UI without a browser engine.
-Validate dependency size, emoji rendering, and deployment requirements before
-committing to the toolkit. Keep the Windows frontend native Win32.
+Build a native GTK4/libadwaita application linked to the shared C++ core. The
+app owns the picker, settings, vocabulary, accessibility and profile writes.
+The GJS extension owns desktop shortcuts, focus and target tracking, window
+positioning where available, and input-method submission. Validate emoji
+rendering, dependency size and deployment on Ubuntu 24.04's toolkit baseline.
 
 - Implement emoji and letter pickers first, preserving keyboard navigation,
   compact rows, selection, stable session ranking, skin tones, and display
@@ -73,18 +89,25 @@ committing to the toolkit. Keep the Windows frontend native Win32.
   profile import/export, and translated help.
 - Reuse `Emoji::names`, locale metadata, and shared display-name formatting.
   Keep interface language independent of display languages and search scope.
-- Include launcher and settings access independent of the tray. Tray behavior
-  depends on the desktop, including GNOME limitations documented by
-  [Qt](https://doc.qt.io/qt-6/qsystemtrayicon.html).
+- Include launcher and settings access independent of the extension. Opening
+  the picker without an external target supports browsing and explicit copying.
 
 **Completion criterion:** feature and keyboard parity, with explicit platform
 exceptions for activation, positioning, focus restoration, and insertion.
 
 ## 4. Add Linux platform services
 
-- Use separate X11 and Wayland activation/input backends behind capability-based
-  interfaces. The existing input abstraction models Windows targets and key
-  events; do not assume it can represent every Linux backend unchanged.
+- Use an asynchronous session D-Bus interface between the extension and the
+  single-instance picker. The extension opens the picker with a mode and
+  request ID. The app replies with the selected UTF-8 text or cancellation.
+  The extension reports the submission outcome. Catalog, search, ranking,
+  learning and profile data stay in the app and C++ core.
+- Keep target identity and validation in the extension. Verify bus peer
+  ownership, validate payloads, and reject stale or duplicate submissions.
+  Clear pending requests on cancellation, timeout, peer exit or extension
+  disable. Revalidate focus for each keep-open insertion and test the focus
+  round trip before claiming parity. Keep the Win32 key-event adapter separate
+  from GNOME text submission.
 - Preserve insertion failure semantics: retain query and selection, never retry
   partial input automatically, and record a choice only after completed
   submission or explicit copying. Distinguish submission from verified receipt
@@ -121,8 +144,8 @@ permissions are unavailable.
 - Run desktop acceptance checks for exact emoji sequences, letter variants,
   keyboard layouts, held modifiers, focus changes, repeated insertion, clipboard
   preservation, mixed DPI, emoji fonts, and accessibility.
-- Test representative native, browser, and Electron applications in each claimed
-  desktop/session environment. Record denied or unavailable integration as
+- Test representative native, browser, and Electron applications on the GNOME 46
+  Wayland reference session. Include Qt and XWayland cases to document limits. Record denied or unavailable integration as
   unverified or unsupported rather than passed.
 - Begin with one distribution package and a defined dependency baseline.
   Evaluate AppImage or Flatpak after desktop integration works; do not assume
@@ -134,11 +157,11 @@ permissions are unavailable.
   documents, and release evidence with Linux commands and verified limitations.
 
 **Completion criterion:** a reproducible Linux package, passing shared tests on
-both platforms, and a published acceptance matrix for supported Linux desktops.
+both platforms, and a published acceptance matrix for the GNOME Wayland reference platform.
 
 ## First implementation milestone
 
-Produce a small Linux activation/insertion prototype and its compatibility
-matrix. This determines whether the Linux release can deliver SwashMoji's
-central "open, choose, insert" experience before committing to the full frontend.
-Only then finalize the support baseline and estimate the remaining work.
+Deliver the GJS shortcut, one-choice GTK picker, D-Bus round trip and
+clipboard-preserving input-method submission prototype on Ubuntu 24.04 /
+GNOME 46 / Wayland. Record exact delivery, focus restoration, explicit copy
+and compatibility results before implementing the full picker.
