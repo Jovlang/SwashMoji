@@ -77,7 +77,7 @@ app.connect('activate', () => {
     let wanted = null;
     let process;
     let output;
-    let failed = false;
+    let searchFailure;
     const cancellable = new Gio.Cancellable();
     const encoder = new TextEncoder();
 
@@ -107,16 +107,17 @@ app.connect('activate', () => {
             return;
         setResults(noResults, true);
         empty.set_visible(false);
-        message.set_label('Could not load the SwashMoji catalog.');
+        message.set_label(searchFailure);
         message.set_visible(true);
     }
 
-    function searchError() {
+    function searchError(error, description = 'Could not load the SwashMoji catalog.') {
         if (cancellable.is_cancelled())
             return;
+        console.error(error);
         process?.force_exit();
         process = null;
-        failed = true;
+        searchFailure = description;
         showSearchError();
     }
 
@@ -135,8 +136,8 @@ app.connect('activate', () => {
         input.write_all_async(encoder.encode(line), GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
             try {
                 stream.write_all_finish(result);
-            } catch {
-                searchError();
+            } catch (error) {
+                searchError(error);
                 return;
             }
             output.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (reader, readResult) => {
@@ -160,8 +161,8 @@ app.connect('activate', () => {
                         setResults(results, true);
                     }
                     pumpSearch();
-                } catch {
-                    searchError();
+                } catch (error) {
+                    searchError(error);
                 }
             });
         });
@@ -170,7 +171,7 @@ app.connect('activate', () => {
     function search() {
         if (!session)
             return;
-        if (failed) {
+        if (searchFailure) {
             showSearchError();
             return;
         }
@@ -342,12 +343,19 @@ app.connect('activate', () => {
     window.add_controller(keys);
     try {
         const directory = Gio.File.new_for_uri(import.meta.url).get_parent();
-        process = Gio.Subprocess.new([directory.get_child('swashmoji-catalog').get_path(), directory.get_path()],
-            Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
-        output = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
-        pumpSearch();
-    } catch {
-        searchError();
+        const files = ['swashmoji-catalog', 'emojis.txt', 'intent_phrases.tsv'];
+        const missing = files.filter(file => !directory.get_child(file).query_exists(null));
+        if (missing.length > 0) {
+            searchError(`SwashMoji package is missing: ${missing.join(', ')}`,
+                'This SwashMoji installation is incomplete. Reinstall the complete extension package.');
+        } else {
+            process = Gio.Subprocess.new([directory.get_child(files[0]).get_path(), directory.get_path()],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
+            output = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
+            pumpSearch();
+        }
+    } catch (error) {
+        searchError(error);
     }
 
     if (resident) {

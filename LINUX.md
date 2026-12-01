@@ -19,13 +19,8 @@ catalog and search helper together.
 sudo apt install build-essential cmake ninja-build libicu-dev \
   gjs gir1.2-gtk-4.0 gir1.2-adw-1 gnome-shell
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux --target swashmoji-catalog
-bundle_dir=$(mktemp -d)
-gnome-extensions pack --extra-source=picker.js --extra-source=protocol.js \
-  --extra-source=swashmoji-catalog --extra-source=emojis.txt \
-  --extra-source=intent_phrases.tsv --extra-source=LICENSE --extra-source=UNICODE_LICENSE.txt \
-  --out-dir="$bundle_dir" build-linux/gnome-extension
-gnome-extensions install --force "$bundle_dir/swashmoji@jovlang.shell-extension.zip"
+cmake --build build-linux --target swashmoji-gnome-package
+gnome-extensions install --force build-linux/swashmoji@jovlang.shell-extension.zip
 ```
 
 Sign out and back into the Wayland session so GNOME discovers the extension,
@@ -36,6 +31,10 @@ currencies. Up and Down select a result while search keeps focus. Press Enter
 or double-click a result to insert. Use **Shift+Enter** or **Copy instead** to copy.
 For a standalone copy-only picker, run
 `gjs -m build-linux/gnome-extension/picker.js` with optional mode `letters`.
+
+If the picker reports an incomplete installation, rebuild and reinstall the ZIP
+from the package target above. The bundle includes the executable search helper,
+`emojis.txt`, and `intent_phrases.tsv`.
 
 The extension positions the picker near the text caret inside the target
 monitor's work area. It prefers the Shell input method's cursor-location signal.

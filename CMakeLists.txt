@@ -86,6 +86,14 @@ if(NOT WIN32)
   add_executable(swashmoji-catalog linux/catalog_query.cpp)
   target_link_libraries(swashmoji-catalog PRIVATE SwashMojiCore)
   set_target_properties(swashmoji-catalog PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${extension_dir}")
+  add_custom_target(swashmoji-gnome-package
+    COMMAND gnome-extensions pack --force
+      --extra-source=picker.js --extra-source=protocol.js
+      --extra-source=swashmoji-catalog --extra-source=emojis.txt
+      --extra-source=intent_phrases.tsv --extra-source=LICENSE --extra-source=UNICODE_LICENSE.txt
+      --out-dir "${CMAKE_CURRENT_BINARY_DIR}" "${extension_dir}"
+    DEPENDS swashmoji-catalog
+    VERBATIM)
   if(BUILD_TESTING AND Python3_Interpreter_FOUND)
     add_test(NAME gnome_catalog COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_catalog_test.py" "$<TARGET_FILE:swashmoji-catalog>" "${extension_dir}")
