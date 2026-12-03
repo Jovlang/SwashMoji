@@ -29,7 +29,7 @@ Use **Settings...** in the tray menu to change `Alt+E` or enable startup with Wi
 See the [v0.4.1 release](https://github.com/Jovlang/SwashMoji/releases/tag/v0.4.1) for release notes and the SHA-256 checksum.
 To build from source, follow [CONTRIBUTING.md](CONTRIBUTING.md#build-on-windows).
 
-An experimental [Linux prototype](LINUX.md) is available for GNOME 46
+An experimental [Linux prototype](LINUX.md) is available for GNOME Shell 46 and 50
 on Wayland.
 
 ## Screenshots

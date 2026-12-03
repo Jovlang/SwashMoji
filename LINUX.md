@@ -1,19 +1,17 @@
 # Linux port plan
 
-Target Ubuntu 24.04 LTS with GNOME Shell 46 on Wayland first. The GNOME Shell
-extension owns desktop shortcuts, target tracking, positioning and input-method
-submission. The GTK4/libadwaita picker communicates with it over session D-Bus.
+The picker supports Ubuntu 24.04 LTS with GNOME Shell 46 and Ubuntu 26.04 LTS
+with GNOME Shell 50 on Wayland. The GNOME Shell extension owns desktop shortcuts,
+target tracking, positioning and input-method submission. The GTK4/libadwaita
+picker communicates with it over session D-Bus.
 Continue building the picker on the shared C++17 `SwashMojiCore`. Runtime
 operation stays offline.
 
-Defer Xorg, other desktop environments and other GNOME Shell versions. Preserve
-the native Windows application and its build workflow.
-
 ## GNOME Wayland picker
 
-On Ubuntu 24.04 with GNOME 46 on Wayland, install the build tools and runtime
-packages if needed. From the repository root, build and package the extension,
-catalog and search helper together.
+On Ubuntu 24.04 or 26.04 with a supported GNOME Wayland session, install the
+build tools and runtime packages if needed. From the repository root, build and
+package the extension, catalog and search helper together.
 
 ```sh
 sudo apt install build-essential cmake ninja-build libicu-dev \

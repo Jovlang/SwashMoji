@@ -2,6 +2,6 @@
     "uuid": "swashmoji@jovlang",
     "name": "SwashMoji",
     "description": "Experimental emoji and letter picker for GNOME Wayland",
-    "shell-version": ["46"],
+    "shell-version": ["46", "50"],
     "settings-schema": "org.gnome.shell.extensions.swashmoji"
 }

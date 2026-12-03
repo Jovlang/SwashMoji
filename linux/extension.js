@@ -15,7 +15,8 @@ const SHORTCUTS = [
 export default class SwashMoji extends Extension {
     enable() {
         this._bindings = [];
-        if (!Meta.is_wayland_compositor()) {
+        // GNOME Shell 50 only runs on Wayland and removed this check.
+        if (Meta.is_wayland_compositor?.() === false) {
             Main.notify('SwashMoji', 'Global shortcuts require a GNOME Wayland session.');
             return;
         }

@@ -24,7 +24,7 @@ const errors = {
 
 const columns = 10;
 const maxRows = 3;
-const cellSize = 34;
+const cellSize = 28;
 
 const app = new Adw.Application({
     application_id: 'org.swashmoji.Picker',
@@ -38,7 +38,9 @@ app.connect('activate', () => {
     });
     const window = new Adw.ApplicationWindow({
         application: app, title: 'SwashMoji', decorated: false, resizable: false,
-        default_width: columns * cellSize + 10,
+        // Override libadwaita's minimum; the visible rows determine the height.
+        width_request: columns * cellSize + 10, height_request: 1,
+        default_width: columns * cellSize + 10, default_height: 1,
     });
     window.set_content(content);
     window.add_css_class('swashmoji-palette');
@@ -50,7 +52,7 @@ app.connect('activate', () => {
             border-radius: 8px;
         }
         .swashmoji-palette entry {
-            min-height: 26px;
+            min-height: 24px;
             padding: 0 6px;
             border-radius: 5px;
         }
@@ -68,7 +70,7 @@ app.connect('activate', () => {
             background-color: alpha(@accent_bg_color, 0.28);
             color: @window_fg_color;
         }
-        .swashmoji-glyph { font-size: 22px; }
+        .swashmoji-glyph { font-size: 19px; }
     `);
     Gtk.StyleContext.add_provider_for_display(window.get_display(), style,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
