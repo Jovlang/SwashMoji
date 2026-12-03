@@ -1,24 +1,12 @@
 # SwashMoji
 
-**The fast Windows emoji picker that learns your vocabulary.**
+**A fast emoji and letter picker for Windows and GNOME Wayland.**
 
 SwashMoji is a lightweight, native emoji picker built for people who use emoji often and want to find the right one instantly.
 
-Press **Alt+E** and start typing. SwashMoji learns which emoji you actually use and brings your favorites to the front. Press **Alt+T** to switch between recently used and most-used emoji.
+Press **Alt+E** to search emoji names, keywords, and common phrases across six languages at once. Press **Alt+I** to browse accented letters and variants such as `ü`, `è`, `æ`, and `ß`. Type a base letter to filter, or `$` for currency symbols. Both pickers learn from your choices, and **Alt+T** switches between recently used and most-used results.
 
-Need a letter variant or currency symbol? Press **Alt+I** from any app to browse accented letters and variants such as `ü`, `è`, `æ`, and `ß`. Type a base letter to filter, or `$` for currency symbols, choose with the arrow keys, and press **Enter**. Both views learn from your choices; **Alt+T** switches between recently used and most used here too.
-
-Search naturally across multiple languages — no language switching required. SwashMoji searches every supported language at once, while displaying emoji names in **one or two languages you choose**.
-
-Make the vocabulary yours with **custom aliases, pinned favorites, and reusable emoji combinations**. Turn the words you actually type into the emoji and sequences you actually want.
-
-And because SwashMoji is a **native Windows app**, it launches instantly, stays tiny in the background, and doesn't bring an entire browser engine along for the ride.
-
-**Fast. Personal. Multilingual. Native.**
-
-**SwashMoji — your emoji picker should know your vocabulary.** 🙂🚀
-
-## Download
+## Windows
 
 **[Download SwashMoji for Windows x64](https://github.com/Jovlang/SwashMoji/releases/download/v0.4.1/SwashMoji-portable.zip)** — portable ZIP, no installation required.
 
@@ -26,13 +14,20 @@ Extract all files into one folder, run `SwashMoji.exe`, and press **Alt+E**.
 Keep the included data and license files beside the executable.
 Use **Settings...** in the tray menu to change `Alt+E` or enable startup with Windows.
 
+Choose **one or two languages** for emoji names and personalize search with **custom aliases, pinned favorites, and reusable emoji combinations**.
+
 See the [v0.4.1 release](https://github.com/Jovlang/SwashMoji/releases/tag/v0.4.1) for release notes and the SHA-256 checksum.
 To build from source, follow [CONTRIBUTING.md](CONTRIBUTING.md#build-on-windows).
 
-An experimental [Linux prototype](LINUX.md) is available for GNOME Shell 46 and 50
-on Wayland.
+## GNOME Wayland
 
-## Screenshots
+SwashMoji runs as a GNOME Shell extension with a GTK picker on **Ubuntu 24.04 LTS (GNOME Shell 46)** and **Ubuntu 26.04 LTS (GNOME Shell 50)**. Build and install the extension from source using the [GNOME setup instructions](LINUX.md#gnome-wayland-picker).
+
+Use the arrow keys to select a result while typing. The picker saves your choices locally and works offline.
+
+Direct insertion with **Enter** has been confirmed in native Wayland GTK apps, a browser, and ChatGPT desktop running in native Wayland mode. For XWayland apps, use **Shift+Enter** or **Copy instead**, then paste. See the [compatibility notes](LINUX.md#native-wayland-and-xwayland-compatibility) for tested setups.
+
+## Windows screenshots
 
 **Your emoji, ready to use.** Browse the compact picker with names in your chosen languages.
 
@@ -62,7 +57,7 @@ on Wayland.
 
 ![Letter variant picker filtered by u, with ü selected in a single row of variants](docs/screenshots/letter-variants-u.png)
 
-## Essential shortcuts
+## Windows shortcuts
 
 | Key | Action |
 | --- | --- |
@@ -76,7 +71,8 @@ on Wayland.
 
 ## Documentation
 
-- [User guide](docs/user-guide.md) – all features, shortcuts, and settings.
+- [Windows user guide](docs/user-guide.md) – features, shortcuts, and settings.
+- [GNOME setup and compatibility](LINUX.md#gnome-wayland-picker) – installation and keyboard controls.
 - [Search and languages](docs/search.md), [learning](docs/learning.md), and [combinations](docs/combinations.md) – details and rules.
 - [Contributing](CONTRIBUTING.md) – building, testing, and technical documentation.
 - [Release status](docs/release-validation.md) – verified results and remaining testing.
@@ -84,9 +80,9 @@ on Wayland.
 
 ## Incidental language learning
 
-Because SwashMoji searches all supported languages at once while displaying names in one or two languages of your choice, ordinary emoji searches can also provide a little incidental vocabulary learning. Search for the Norwegian `julenissen`, for example, and 🎅 may show *Babbo Natale · Weihnachtsmann*; search for `fireworks` and 🎆 may show *fuochi d'artificio · Feuerwerk*.
+On Windows, choosing two display languages lets you see their emoji names side by side while searching all six catalog languages. With Italian and German selected, searching for the Norwegian `julenissen` can show 🎅 with *Babbo Natale · Weihnachtsmann*. Searching for `fireworks` can show 🎆 with *fuochi d'artificio · Feuerwerk*.
 
-The emoji itself provides a shared visual meaning, so unfamiliar words can often be understood from context without switching languages or looking up a translation. SwashMoji is not intended to be a language-learning app—this is simply a useful side effect of making its multilingual catalog visible.
+The emoji gives you a visual clue to unfamiliar words as you search.
 
 ## License
 
