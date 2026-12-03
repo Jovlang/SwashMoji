@@ -19,6 +19,7 @@ const errors = {
     focus: 'The original text field could not be confirmed.',
     unavailable: 'The original window had no supported text input context.',
     xwayland: 'This application is running through XWayland. Copy the selection to paste it.',
+    'submitted-no-return': 'Text was submitted. Close and reopen the picker to insert again.',
     unknown: 'Check the destination before pasting. The insertion outcome is unknown.',
 };
 
@@ -357,7 +358,7 @@ app.connect('activate', () => {
     }
 
     function open(mode, id, copyOnly) {
-        session = {mode, id};
+        session = {mode, id, sequence: 1};
         clearSortNotice();
         updateNotice();
         if (process)
@@ -405,7 +406,7 @@ app.connect('activate', () => {
         dismiss();
     }
 
-    function activateSelection() {
+    function activateSelection(keepOpen = false) {
         const choice = shown[selection.get_selected()];
         if (!session || pending || !choice || insertionError)
             return;
@@ -419,7 +420,8 @@ app.connect('activate', () => {
         list.set_sensitive(false);
         copy.set_sensitive(false);
         Gio.DBus.session.call(service, PATH, INTERFACE, 'Submit',
-            new GLib.Variant('(ss)', [requested.id, choice.text]), new GLib.VariantType('(s)'),
+            new GLib.Variant('(susb)', [requested.id, requested.sequence++, choice.text, keepOpen]),
+            new GLib.VariantType('(s)'),
             Gio.DBusCallFlags.NO_AUTO_START, 3000, null, (bus, result) => {
                 let status;
                 try {
@@ -427,19 +429,20 @@ app.connect('activate', () => {
                 } catch {
                     status = 'unknown';
                 }
-                if (status === 'submitted')
+                if (status === 'submitted' || status === 'submitted-no-return')
                     remember(requested.mode, choice);
                 if (requested !== session)
                     return;
                 pending = false;
-                if (status === 'submitted') {
+                if (status === 'submitted' && !keepOpen) {
                     dismiss();
                 } else {
                     entry.set_sensitive(true);
                     list.set_sensitive(true);
                     copy.set_sensitive(true);
-                    showError(status);
-                    entry.grab_focus();
+                    if (status !== 'submitted')
+                        showError(status);
+                    entry.grab_focus_without_selecting();
                 }
             });
     }
@@ -479,7 +482,7 @@ app.connect('activate', () => {
             if (state & Gdk.ModifierType.SHIFT_MASK || window.get_focus() === copy)
                 copySelection();
             else if (service)
-                activateSelection();
+                activateSelection(modifiers === Gdk.ModifierType.CONTROL_MASK);
             return true;
         }
         const focused = window.get_focus();

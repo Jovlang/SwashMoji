@@ -5,7 +5,9 @@ export const XML = `
   <interface name="${INTERFACE}">
     <method name="Submit">
       <arg name="request" type="s" direction="in"/>
+      <arg name="sequence" type="u" direction="in"/>
       <arg name="text" type="s" direction="in"/>
+      <arg name="keepOpen" type="b" direction="in"/>
       <arg name="status" type="s" direction="out"/>
     </method>
   </interface>

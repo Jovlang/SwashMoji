@@ -135,6 +135,7 @@ export default class SwashMoji extends Extension {
             id, mode, target, context, cursor: context ? this._cursorFor(target) : null,
             pid, picker: null, resize: 0,
             deadline: 0, restore: 0, invocation: null, checking: false, restoring: false,
+            sequence: 1, submitted: false,
         };
         this._request = request;
         request.deadline = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 90, () => {
@@ -194,6 +195,10 @@ export default class SwashMoji extends Extension {
         if (!request)
             return;
         const window = global.display.focus_window;
+        if (request.submitted && request.restore && window !== request.target) {
+            this._finish(request, 'focus');
+            return;
+        }
         if (window === request.picker || (window === request.target && (!request.picker || request.restoring)))
             return;
         if (window && !request.picker && window.get_pid() === request.pid &&
@@ -224,9 +229,9 @@ export default class SwashMoji extends Extension {
             Math.round(Math.max(area.y, Math.min(top, area.y + area.height - height))));
     }
 
-    SubmitAsync([id, text], invocation) {
+    SubmitAsync([id, sequence, text, keepOpen], invocation) {
         const request = this._request;
-        if (!request || request.id !== id || !validPayload(request.mode, text) ||
+        if (!request || request.id !== id || request.sequence !== sequence || !validPayload(request.mode, text) ||
             request.checking || request.invocation) {
             invocation.return_value(new GLib.Variant('(s)', ['expired']));
             return;
@@ -248,12 +253,13 @@ export default class SwashMoji extends Extension {
                     invocation.return_value(new GLib.Variant('(s)', ['expired']));
                     return;
                 }
+                request.sequence++;
                 request.invocation = invocation;
-                this._restoreAndSubmit(request, text);
+                this._restoreAndSubmit(request, text, keepOpen);
             });
     }
 
-    _restoreAndSubmit(request, text) {
+    _restoreAndSubmit(request, text, keepOpen) {
         const {target, context, picker} = request;
         if (!context || !target?.get_compositor_private()) {
             this._finish(request, 'unavailable');
@@ -269,12 +275,14 @@ export default class SwashMoji extends Extension {
         if (request !== this._request)
             return;
         const until = GLib.get_monotonic_time() + 750_000;
+        // Wayland commits text directly, so Ctrl can stay held for repeated inserts.
+        const blockedModifiers = Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
+            (keepOpen ? 0 : Clutter.ModifierType.CONTROL_MASK);
         request.restore = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
             const ready = global.display.focus_window === target &&
                 Main.inputMethod.currentFocus === context && !global.stage.key_focus &&
                 Main.actionMode === Shell.ActionMode.NORMAL && !Main.inputMethod.hasPreedit() &&
-                !(global.get_pointer()[2] & (Clutter.ModifierType.MOD1_MASK |
-                    Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.SUPER_MASK));
+                !(global.get_pointer()[2] & blockedModifiers);
             if (!ready && GLib.get_monotonic_time() < until)
                 return GLib.SOURCE_CONTINUE;
 
@@ -289,9 +297,38 @@ export default class SwashMoji extends Extension {
                     status = 'unknown';
                 }
             }
+            if (status === 'submitted' && keepOpen) {
+                request.submitted = true;
+                this._returnToPicker(request);
+                return GLib.SOURCE_REMOVE;
+            }
             this._finish(request, status);
             if (status !== 'submitted' && global.display.focus_window === target)
                 Main.notify('SwashMoji', 'Return to the picker to copy the selection.');
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _returnToPicker(request) {
+        // Give the target time to process the Wayland commit before leaving it.
+        request.restore = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 75, () => {
+            request.restore = 0;
+            const {target, picker} = request;
+            if (global.display.focus_window === target && !global.stage.key_focus &&
+                Main.actionMode === Shell.ActionMode.NORMAL && picker.get_compositor_private())
+                picker.activate(global.get_current_time());
+
+            if (request !== this._request)
+                return GLib.SOURCE_REMOVE;
+            if (global.display.focus_window === picker && !global.stage.key_focus) {
+                const invocation = request.invocation;
+                request.invocation = null;
+                request.restoring = false;
+                request.submitted = false;
+                invocation.return_value(new GLib.Variant('(s)', ['submitted']));
+            } else {
+                this._finish(request, 'focus');
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -306,6 +343,7 @@ export default class SwashMoji extends Extension {
             GLib.source_remove(request.restore);
         if (request.resize)
             request.picker.disconnect(request.resize);
-        request.invocation?.return_value(new GLib.Variant('(s)', [status]));
+        request.invocation?.return_value(new GLib.Variant('(s)',
+            [request.submitted ? 'submitted-no-return' : status]));
     }
 }

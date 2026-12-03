@@ -27,7 +27,8 @@ emoji across the catalog's six languages. Use **Alt+I** to browse all letter
 variants, type a case-sensitive base letter to filter, or type `$` for
 currencies. The grid uses 32-pixel tiles and shows up to three rows before scrolling.
 Arrow keys move the selection while search keeps focus. Emoji names appear
-beneath the grid for the selected result. Press Enter or double-click to insert.
+beneath the grid for the selected result. Press **Enter** or double-click to insert and close.
+Press **Ctrl+Enter** to insert and return to the same query and selection.
 Use **Shift+Enter** to copy. **Copy instead** appears when insertion is unavailable.
 With an empty search, previous choices appear first. **Alt+T** switches between
 most recent and most used in both pickers and keeps the current selection.
@@ -62,8 +63,9 @@ and keeps the normalized search data in memory. It serves both picker modes
 over pipes using `SwashMojiCore`. The picker reuses the undecorated window,
 search field and virtualized grid. Dismissal hides the window. Each activation
 resets the query, takes a fresh ranking snapshot and selects the first result.
-The single-use request expires after 90 seconds. The extension verifies the
-sender's process and request ID and checks the payload before restoring focus.
+The activation expires after 90 seconds. For each submission the extension
+verifies the sender's process, activation ID, and submission sequence, and
+checks the payload before restoring focus. See the [insertion notes](docs/insertion.md#gnome-wayland).
 
 The helper uses the shared version 9 profile at
 `${XDG_DATA_HOME:-$HOME/.local/share}/SwashMoji/profile.tsv`. It holds an
@@ -94,6 +96,13 @@ clipboard reads to the terminal.
    picker again, type `rocket` and press **Enter** twice, then **Escape**. After returning to
    the test window, **Ctrl+B** should still report `CLIP=sentinel`. Open the
    picker again, type `rocket` and use **Shift+Enter**. Expect `CLIP=🚀` without a text change.
+6. Focus and clear the editable field. Use **Ctrl+J** to reset the clipboard to
+   `sentinel`. Open the emoji picker, type `razzo`, and press **Ctrl+Enter**.
+   Expect one 🚀 in the text field and the picker to regain focus with the same
+   query and result. With Ctrl still held, press **Enter** again and expect exactly
+   two 🚀. Release Ctrl, press **Escape**, then **Ctrl+B** to confirm the clipboard
+   still holds `sentinel`. Repeat with the second `u` result in the letter picker
+   to check that the picker retains a non-default selection.
 
 ## Native Wayland and XWayland compatibility
 
@@ -142,6 +151,10 @@ the clipboard sentinel. Copying the top result for `bra jobbet` produced
 The resident picker repeated these flows using the same GTK and catalog
 processes. An editable GTK target supplied a caret anchor. A noneditable target
 used the pointer fallback.
+
+On GNOME Shell 50.1, a headless GTK run verified repeated emoji insertion with
+Ctrl held, repeated insertion of a non-default letter variant, and clipboard
+preservation. Switching windows after a commit canceled the picker's focus return.
 
 Continue testing shortcut conflicts, caret placement and multi-monitor behavior
 on the reference GNOME Wayland session.
@@ -205,7 +218,7 @@ exceptions for activation, positioning, focus restoration, and insertion.
 - Keep target identity and validation in the desktop integration. Verify bus peer
   ownership, validate payloads, and reject stale or duplicate submissions.
   Clear pending requests on cancellation, timeout, peer exit or backend shutdown.
-  Revalidate focus for each keep-open insertion and test the focus round trip.
+  Continue testing the keep-open focus round trip in different Wayland clients.
 - Preserve insertion failure semantics: retain query and selection, never retry
   partial input automatically, and record a choice only after completed
   submission or explicit copying. Distinguish submission from verified receipt

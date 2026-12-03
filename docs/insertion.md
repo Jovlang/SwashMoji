@@ -58,6 +58,19 @@ queued callback from a killed timer cannot act on a later session. If a hook or
 timer cannot be established, the picker stays available without forcing delayed
 focus. [Microsoft KillTimer documentation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-killtimer).
 
+## GNOME Wayland
+
+Ctrl+Enter uses the same Wayland input method and destination checks as Enter.
+Ctrl can stay held between insertions. After a successful submission,
+the extension gives the destination time to process the commit and returns focus
+to the picker if the destination is still active. A focus change to another
+window cancels that return. The query, selection, and ranking snapshot stay in
+place, and each repeat rechecks the original window and input context.
+
+If the Shell submitted the text but could not return focus to the picker, the
+choice is recorded and the current activation no longer accepts submissions.
+Insertion leaves the clipboard untouched. See the [GTK fixture instructions](../LINUX.md#verify-with-a-gtk-text-field).
+
 ## Clipboard ownership
 
 Allocate, lock, populate, and unlock a movable Unicode buffer before opening or
