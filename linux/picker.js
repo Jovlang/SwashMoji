@@ -24,7 +24,7 @@ const errors = {
 
 const columns = 10;
 const maxRows = 3;
-const cellSize = 28;
+const cellSize = 32;
 
 const app = new Adw.Application({
     application_id: 'org.swashmoji.Picker',
@@ -70,7 +70,7 @@ app.connect('activate', () => {
             background-color: alpha(@accent_bg_color, 0.28);
             color: @window_fg_color;
         }
-        .swashmoji-glyph { font-size: 19px; }
+        .swashmoji-glyph { font-size: 22px; }
     `);
     Gtk.StyleContext.add_provider_for_display(window.get_display(), style,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);

@@ -25,7 +25,7 @@ Sign out and back into the Wayland session so GNOME discovers the extension,
 then run `gnome-extensions enable swashmoji@jovlang`. Use **Alt+E** to search
 emoji across the catalog's six languages. Use **Alt+I** to browse all letter
 variants, type a case-sensitive base letter to filter, or type `$` for
-currencies. The compact grid shows up to three rows and scrolls for more.
+currencies. The grid uses 32-pixel tiles and shows up to three rows before scrolling.
 Arrow keys move the selection while search keeps focus. Emoji names appear
 beneath the grid for the selected result. Press Enter or double-click to insert.
 Use **Shift+Enter** to copy. **Copy instead** appears when insertion is unavailable.
