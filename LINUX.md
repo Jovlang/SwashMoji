@@ -55,6 +55,42 @@ controls delivery and which text field is focused within the window.
 
 Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
 
+### Open the emoji picker by double-tapping Shift
+
+If you use [keyd](https://github.com/rvaiya/keyd), map two taps of either Shift key
+to **Alt+F12** and add that chord to the emoji picker shortcuts. A function key
+works across keyboard layouts. Keep **Alt+E** by running the following command
+after installing the extension.
+
+```sh
+extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/swashmoji@jovlang"
+gsettings --schemadir "$extension_dir/schemas" set \
+  org.gnome.shell.extensions.swashmoji open-emoji "['<Alt>e', '<Alt>F12']"
+```
+
+If you've customized `open-emoji`, include your existing shortcuts in that list.
+Merge these settings into the keyd configuration that matches your keyboard,
+keeping its device IDs and other bindings.
+
+```ini
+[global]
+oneshot_timeout = 300
+
+[main]
+leftshift = overload(shift, oneshot(swashmoji))
+rightshift = overload(shift, oneshot(swashmoji))
+
+[swashmoji]
+leftshift = overload(shift, A-f12)
+rightshift = overload(shift, A-f12)
+```
+
+Run `sudo keyd reload` after saving. Tap and release Shift twice, with less than
+300 ms between the first release and the second press. You can use the same
+Shift key twice or alternate between them. Holding Shift while typing still
+shifts the keys. The timeout applies to all one-shot layers in that keyd
+configuration.
+
 ## Current scope
 
 Enabling the extension starts one resident GTK4/libadwaita picker and one
