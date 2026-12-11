@@ -53,19 +53,20 @@ submitting. The Shell API reports submission only. The target application
 controls delivery and which text field is focused within the window.
 [Mutter 46.2 Wayland text input implementation](https://github.com/GNOME/mutter/blob/46.2/src/wayland/meta-wayland-text-input.c).
 
-Run `gnome-extensions disable swashmoji@jovlang` to release both shortcuts.
+Run `gnome-extensions disable swashmoji@jovlang` to release the picker shortcuts.
 
 ### Open the emoji picker by double-tapping Shift
 
 If you use [keyd](https://github.com/rvaiya/keyd), map two taps of either Shift key
-to **Alt+F12** and add that chord to the emoji picker shortcuts. A function key
-works across keyboard layouts. Keep **Alt+E** by running the following command
-after installing the extension.
+to **F14**. A dedicated key works across keyboard layouts and avoids sending
+Alt by itself to an application that uses it to focus its menu. GNOME can
+receive the F14 key as `XF86Launch5` or `F14`, depending on XKB options.
+Add both names to the picker shortcuts after installing the extension.
 
 ```sh
 extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/swashmoji@jovlang"
 gsettings --schemadir "$extension_dir/schemas" set \
-  org.gnome.shell.extensions.swashmoji open-emoji "['<Alt>e', '<Alt>F12']"
+  org.gnome.shell.extensions.swashmoji open-emoji "['<Alt>e', 'XF86Launch5', 'F14']"
 ```
 
 If you've customized `open-emoji`, include your existing shortcuts in that list.
@@ -81,8 +82,8 @@ leftshift = overload(shift, oneshot(swashmoji))
 rightshift = overload(shift, oneshot(swashmoji))
 
 [swashmoji]
-leftshift = overload(shift, A-f12)
-rightshift = overload(shift, A-f12)
+leftshift = overload(shift, f14)
+rightshift = overload(shift, f14)
 ```
 
 Run `sudo keyd reload` after saving. Tap and release Shift twice, with less than
@@ -122,7 +123,8 @@ clipboard reads to the terminal.
    `sentinel`. Press **Ctrl+B** to confirm it.
 2. Press **Alt+E**, type `razzo`, then press **Enter**. Check that the picker closes, the test window
    regains focus and the fixture prints `ENTRY=🚀` once. Press **Ctrl+B** and
-   check for `CLIP=sentinel`.
+   check for `CLIP=sentinel`. If you've enabled double Shift, repeat from a
+   cleared field using that gesture to open the picker.
 3. Press **Alt+I**, type `au`, then press **Down** and **Enter**. The `u`
    replaces `a`. Check for `ENTRY=🚀ú` once and
    `CLIP=sentinel` on the next **Ctrl+B**.
