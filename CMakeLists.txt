@@ -94,6 +94,13 @@ if(NOT WIN32)
       --out-dir "${CMAKE_CURRENT_BINARY_DIR}" "${extension_dir}"
     DEPENDS swashmoji-catalog
     VERBATIM)
+  if(BUILD_TESTING)
+    find_program(GJS_EXECUTABLE gjs)
+    if(GJS_EXECUTABLE)
+      add_test(NAME gnome_protocol COMMAND "${GJS_EXECUTABLE}" -m
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_protocol_test.js")
+    endif()
+  endif()
   if(BUILD_TESTING AND Python3_Interpreter_FOUND)
     add_test(NAME gnome_catalog COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_catalog_test.py" "$<TARGET_FILE:swashmoji-catalog>" "${extension_dir}")

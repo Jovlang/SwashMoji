@@ -56,6 +56,21 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.results(exact)[0][1], "👍")
         self.assertEqual(malformed, "")
 
+    def test_long_combination_is_one_choice(self):
+        variant = "🏃🏻‍♀️‍➡️"
+        payload = variant * 8
+        entries = f"\t🏃‍♀️‍➡️\t{variant}" * 8
+        self.profile.write_text(
+            f"SwashMoji\t9\ncombination\trun\tsprinttest\t{payload}{entries}\nend\t1\n",
+            encoding="utf-8",
+        )
+        _, results, diagnostic = self.exchange(
+            "open\temoji", "search\tsprinttest", "record\temoji\tcombination\trun\tsprinttest",
+        )
+        self.assertEqual(self.results(results)[0][:3], ("combination", "run", payload))
+        self.assertEqual(diagnostic, "")
+        self.assertIn("usage\tcombination\trun\t1\n", self.profile.read_text(encoding="utf-8"))
+
     def test_letter_case_currency_and_empty_query(self):
         _, all_variants, lower, upper, currency, unsupported = self.exchange(
             "open\tletters", "search", "search\tu", "search\tU", "search\t$", "search\tx",

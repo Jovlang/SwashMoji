@@ -27,14 +27,14 @@ Use the arrow keys to select a result while typing. The picker saves your choice
 
 Direct insertion with **Enter** has been confirmed in native Wayland GTK apps, a browser, and ChatGPT desktop running in native Wayland mode. For XWayland apps, use **Shift+Enter** or **Copy instead**, then paste. See the [compatibility notes](LINUX.md#native-wayland-and-xwayland-compatibility) for tested setups.
 
-Press **Ctrl+Enter** to insert and keep the picker open with the same query and selection.
+Press **Ctrl+Enter** or **Ctrl+click** a result to insert and keep the picker open with the same query and selection.
 
 ### Feature gaps on GNOME
 
 - **Vocabulary management** is available in Windows. The GNOME picker can use aliases, pinned favorites, and saved combinations already in its profile.
 - **Language and appearance controls** are available in Windows, including the display and interface language selectors, emoji font and row settings, global skin-tone cycling, and the **Details** variant chooser. GNOME still searches all six catalog languages.
 - **Profile and settings controls** are available in Windows, including profile import and export, learning and history controls, and a shortcut settings dialog. On GNOME, enabling the extension starts the picker with the Shell session.
-- **Ctrl+click** for keep-open insertion and **F1** help are Windows features.
+- **F1** help is available on Windows.
 
 ## Windows screenshots
 

@@ -18,10 +18,16 @@ export function validMode(mode) {
 }
 
 export function validPayload(mode, text) {
-    return text.length > 0 && text.length <= 64 &&
+    // JS length counts UTF-16 units. A combination has up to eight 64-unit entries.
+    return text.length > 0 && text.length <= 512 &&
         !Array.from(text).some(character => {
             const code = character.codePointAt(0);
             return code < 0x20 || (code >= 0x7f && code <= 0x9f);
         }) &&
         (mode === 'emoji' || (mode === 'letters' && Array.from(text).length === 1));
+}
+
+export function canSubmit(request, id, sequence, text) {
+    return Boolean(request && request.id === id && request.sequence === sequence &&
+        !request.checking && !request.invocation && validPayload(request.mode, text));
 }

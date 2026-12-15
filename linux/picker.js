@@ -83,6 +83,23 @@ app.connect('activate', () => {
     factory.connect('setup', (_factory, item) => {
         const glyph = new Gtk.Label({width_request: cellSize, height_request: cellSize});
         glyph.add_css_class('swashmoji-glyph');
+        // GridView treats Ctrl+click as selection, without emitting activate.
+        const click = new Gtk.GestureClick({button: Gdk.BUTTON_PRIMARY});
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE);
+        let pressed;
+        click.connect('pressed', gesture => {
+            const modifiers = gesture.get_current_event_state() & Gtk.accelerator_get_default_mod_mask();
+            pressed = modifiers === Gdk.ModifierType.CONTROL_MASK ? shown[item.get_position()] : null;
+            gesture.set_state(pressed
+                ? Gtk.EventSequenceState.CLAIMED : Gtk.EventSequenceState.DENIED);
+        });
+        click.connect('released', (_gesture, _count, x, y) => {
+            const position = item.get_position();
+            if (pressed && pressed === shown[position] && glyph.contains(x, y))
+                activateItem(position, true);
+            pressed = null;
+        });
+        glyph.add_controller(click);
         item.set_child(glyph);
     });
     factory.connect('bind', (_factory, item) => {
@@ -92,7 +109,7 @@ app.connect('activate', () => {
         glyph.update_property([Gtk.AccessibleProperty.LABEL],
             [shown[item.get_position()]?.name || text]);
     });
-    const list = new Gtk.GridView({model: selection, factory});
+    const list = new Gtk.GridView({model: selection, factory, single_click_activate: true});
     list.set_max_columns(columns);
     list.set_min_columns(columns);
     const scroll = new Gtk.ScrolledWindow({
@@ -446,13 +463,14 @@ app.connect('activate', () => {
                 }
             });
     }
-    list.connect('activate', (_list, position) => {
-        if (position >= shown.length)
+    function activateItem(position, keepOpen) {
+        if (pending || position >= shown.length)
             return;
         selection.set_selected(position);
         if (service)
-            activateSelection();
-    });
+            activateSelection(keepOpen);
+    }
+    list.connect('activate', (_list, position) => activateItem(position, false));
     copy.connect('clicked', copySelection);
     window.connect('close-request', () => {
         if (pending)
@@ -478,11 +496,17 @@ app.connect('activate', () => {
             toggleSort();
             return true;
         }
+        if ((key === Gdk.KEY_c || key === Gdk.KEY_C) &&
+            modifiers === Gdk.ModifierType.ALT_MASK && insertionError) {
+            copySelection();
+            return true;
+        }
         if (key === Gdk.KEY_Return || key === Gdk.KEY_KP_Enter) {
-            if (state & Gdk.ModifierType.SHIFT_MASK || window.get_focus() === copy)
+            if (modifiers === Gdk.ModifierType.SHIFT_MASK ||
+                (modifiers === 0 && window.get_focus() === copy))
                 copySelection();
-            else if (service)
-                activateSelection(modifiers === Gdk.ModifierType.CONTROL_MASK);
+            else if (service && (modifiers === 0 || modifiers === Gdk.ModifierType.CONTROL_MASK))
+                activateSelection(modifiers !== 0);
             return true;
         }
         const focused = window.get_focus();

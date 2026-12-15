@@ -60,7 +60,12 @@ focus. [Microsoft KillTimer documentation](https://learn.microsoft.com/en-us/win
 
 ## GNOME Wayland
 
-Ctrl+Enter uses the same Wayland input method and destination checks as Enter.
+Enter and a single click submit the selection. Ctrl+Enter and Ctrl+click use
+the same Wayland input method and destination checks while keeping the picker open.
+The picker and Shell accept up to 512 UTF-16 units for an emoji submission,
+including saved combinations of up to eight variants. Letter submissions still
+require a single Unicode code point. Alt+Enter is reserved and does nothing.
+When **Copy instead** is available, Alt+C copies the selection.
 Ctrl can stay held between insertions. After a successful submission,
 the extension gives the destination time to process the commit and returns focus
 to the picker if the destination is still active. A focus change to another

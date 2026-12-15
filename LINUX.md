@@ -27,9 +27,10 @@ emoji across the catalog's six languages. Use **Alt+I** to browse all letter
 variants, type a case-sensitive base letter to filter, or type `$` for
 currencies. The grid uses 32-pixel tiles and shows up to three rows before scrolling.
 Arrow keys move the selection while search keeps focus. Emoji names appear
-beneath the grid for the selected result. Press **Enter** or double-click to insert and close.
-Press **Ctrl+Enter** to insert and return to the same query and selection.
-Use **Shift+Enter** to copy. **Copy instead** appears when insertion is unavailable.
+beneath the grid for the selected result. Press **Enter** or click a result to insert and close.
+Press **Ctrl+Enter** or **Ctrl+click** a result to insert and return to the same query and selection.
+Use **Shift+Enter** to copy. **Copy instead** (Alt+C) appears when insertion is unavailable.
+**Alt+Enter** has no action in either mode.
 With an empty search, previous choices appear first. **Alt+T** switches between
 most recent and most used in both pickers and keeps the current selection.
 Most recent is the default. The sort preference and learning survive restarts.
@@ -141,6 +142,11 @@ clipboard reads to the terminal.
    two 🚀. Release Ctrl, press **Escape**, then **Ctrl+B** to confirm the clipboard
    still holds `sentinel`. Repeat with the second `u` result in the letter picker
    to check that the picker retains a non-default selection.
+7. Repeat step 6 with **Ctrl+click** on the second letter tile, then press
+   **Alt+Enter**. Expect one insertion and no additional text. A single click
+   on another tile should insert it once and close the picker.
+8. Repeat step 5 with **Alt+C** when **Copy instead** appears. Confirm the
+   copied text remains available after dismissal.
 
 ## Native Wayland and XWayland compatibility
 
@@ -194,6 +200,15 @@ On GNOME Shell 50.1, a headless GTK run verified repeated emoji insertion with
 Ctrl held, repeated insertion of a non-default letter variant, and clipboard
 preservation. Switching windows after a commit canceled the picker's focus return.
 
+On December 15, 2026, an isolated GNOME Shell 50.1 Wayland session delivered
+eight copies of 🏃🏻‍♀️‍➡️ (80 UTF-16 units) per submission to the GTK fixture.
+Ctrl+Enter followed by Enter produced exactly two sequences and preserved the
+clipboard sentinel. Alt+C copied a letter with noneditable focus. A separate
+instrumented run delivered `ú` with Ctrl+click and `úú` after Ctrl+Enter.
+The synthetic pointer test required a delay between Ctrl press and click.
+A shortened activation timeout also allowed explicit copying after expiry.
+These checks have not been repeated on Shell 46.
+
 Continue testing shortcut conflicts, caret placement and multi-monitor behavior
 on the reference GNOME Wayland session.
 
@@ -222,93 +237,128 @@ identical catalog identities and representative search/ranking results. Preserve
 the multilingual search policy, profile limits, and family identities described
 in the existing technical documentation.
 
-## Build the shared Linux picker
+## Windows feature parity roadmap
 
-Build a native GTK4/libadwaita application linked to the shared C++ core. The
-app owns the picker, settings, vocabulary, accessibility and profile writes.
-The GNOME Shell extension owns shortcuts, focus and target tracking,
-positioning where available, and text submission. Validate emoji
-rendering, dependency size and deployment on Ubuntu 24.04's toolkit baseline.
+Use the [Windows user guide](docs/user-guide.md) as the behavior checklist for
+both supported GNOME Wayland releases. Match user actions, saved data and
+recovery behavior. Use GNOME controls for tray and startup functions. Track
+XWayland direct insertion separately from native Wayland acceptance. Other
+desktops need their own activation and insertion adapters.
 
-- Implement emoji and letter pickers first, preserving keyboard navigation,
-  compact rows, selection, stable session ranking, skin tones, and display
-  languages.
-- Preserve the letter picker's lack of a placeholder, ordinary status line, or
-  reserved footer space. Insertion errors and **Copy instead** remain available.
-- Preserve learning controls, separate emoji and letter histories, and immediate
-  sort changes that retain selection.
-- Add Details, aliases, favorites, saved combinations, languages, settings,
-  profile import/export, and translated help.
-- Reuse `Emoji::names`, locale metadata, and shared display-name formatting.
-  Keep interface language independent of display languages and search scope.
-- Include launcher and settings access independent of the extension. Opening
-  the picker without an external target supports browsing and explicit copying.
+Keep the [resident picker and helper](#current-scope). The helper owns the
+profile lock, validation and writes. GTK owns drafts and presentation. Shell
+owns global bindings, target identity, positioning and submission. Keep profile
+contents out of Shell. Build in the following order, with desktop tests in
+each phase. Phases 3 and 4 can proceed independently after phase 2.
 
-**Completion criterion:** feature and keyboard parity, with explicit platform
-exceptions for activation, positioning, focus restoration, and insertion.
+### 1. Close input gaps first
 
-## Complete Linux platform services
+- Implemented exact Enter modifier handling, single-click insertion,
+  Ctrl+click through the Ctrl+Enter path and Alt+C recovery. Reserve Alt+Enter
+  until Details is available and keep it inactive in letter mode.
+- The picker and Shell now accept combinations up to 512 UTF-16 units.
+  Keep the control-character, single-letter, sender, request and sequence checks.
+  Run the GJS protocol and Python catalog tests alongside desktop checks.
+- Exercise cancellation, expiry, duplicate submission, peer exit and focus
+  changes during keep-open. Preserve query and selection on failure. Never
+  retry partial input automatically or silently paste.
 
-- Use asynchronous session D-Bus for requests between the GNOME Shell extension
-  and the picker. Pass the mode and request ID on activation. Return the selected
-  UTF-8 text and report the submission outcome. Catalog, search, ranking,
-  learning and profile data stay in the app and C++ core.
-- Keep target identity and validation in the desktop integration. Verify bus peer
-  ownership, validate payloads, and reject stale or duplicate submissions.
-  Clear pending requests on cancellation, timeout, peer exit or backend shutdown.
-  Continue testing the keep-open focus round trip in different Wayland clients.
-- Preserve insertion failure semantics: retain query and selection, never retry
-  partial input automatically, and record a choice only after completed
-  submission or explicit copying. Distinguish submission from verified receipt
-  by the destination application.
-- Implement Linux clipboard ownership and lifetime behavior explicitly, keeping
-  copied text available after the picker closes. Direct insertion must leave
-  the clipboard untouched.
-- Store profiles under `$XDG_DATA_HOME/SwashMoji`, falling back to
-  `~/.local/share/SwashMoji`.
-- Connect the existing atomic storage and backup recovery to the Linux picker.
-  Add single-instance coordination before the frontend writes a real profile.
-- Preserve version 9 profile compatibility where possible. Translate existing
-  shortcut values at the platform boundary, including the Win/Super modifier.
-  Account for compositor-managed shortcut bindings separately from requested
-  profile preferences. Introduce a new profile version only when persistent
-  semantics require it.
-- Preserve combination IDs, exact payloads, and all learning data during profile
-  import/export. Do not automatically import Windows directories on Linux.
-- Make startup registration a separate per-user Linux setting, outside the
-  profile, using the appropriate desktop integration.
+**Pass when** the [GTK fixture](#verify-with-a-gtk-text-field) receives each
+intended payload exactly once, direct input preserves the clipboard, and copied
+text survives dismissal. Count one choice per acknowledged submission or
+successful explicit copy. Check actual receipt separately from Shell's reply.
 
-**Completion criterion:** isolated storage and platform tests demonstrate safe
-recovery, portable profile round-trips, and clear behavior when capabilities or
-permissions are unavailable.
+### 2. Add settings and language controls
 
-## Verify and package
+- Extend the helper commands in `linux/catalog_query.cpp` to read settings and
+  apply validated edits. Use lossless framing for editable strings and paths.
+  The current result formatter replaces tabs and line breaks. Test malformed
+  requests, stale search responses, lock contention and save errors.
+- Provide a GNOME menu for opening either picker, Settings, Languages,
+  My vocabulary, sorting and learning. Route launcher requests to the resident
+  instance. Without Shell, offer settings, browsing and explicit copy.
+- Implement one or two distinct display languages and independent interface
+  language selection. Reuse shared locale metadata, name formatting and
+  translations. Add localized Linux messages and F1 help for all six languages.
+  Preserve authored text and English fallback.
+- Expose **Learn from searches**, current sort and confirmed history clearing.
+  Refresh ranking snapshots on activation and after clearing history. Keep
+  repeated choices stable and preserve selection on explicit sort changes.
 
-- Add Linux GCC/Clang CI while retaining Windows build and regression checks.
-- Port shared tests and add focused coverage for Unicode boundaries,
-  normalization parity, profile migration, backups, stable IDs, and filesystem
-  failures. Keep desktop tests separate from ordinary CTest runs.
-- Use isolated profiles for every test. Never access the user's real profile.
-- Run desktop acceptance checks for exact emoji sequences, letter variants,
-  keyboard layouts, held modifiers, focus changes, repeated insertion, clipboard
-  preservation, mixed DPI, emoji fonts, and accessibility.
-- Test representative GTK, Qt, browser and Electron clients on GNOME Wayland.
-  Record whether each tested application is native Wayland or XWayland.
-- Begin with one distribution package and a defined dependency baseline.
-  Evaluate AppImage or Flatpak after desktop integration works; do not assume
-  packaging removes compositor or permission limitations.
-- Include the catalog, curated phrases, application license, Unicode license,
-  and required dependency notices. Preserve deterministic offline catalog
-  regeneration.
-- Update `README.md`, `CONTRIBUTING.md`, the user guide, relevant technical
-  documents, and release evidence with Linux commands and verified limitations.
+**Pass when** Save survives restart, Close discards drafts, and a Norwegian
+query can show Italian and German names with French controls. Verify fuzzy
+matching follows display preferences. Test learning off and clearing both
+histories against [learning rules](docs/learning.md), retaining personal
+vocabulary, favorites and preferences.
 
-**Completion criterion:** a reproducible Linux package, passing shared tests on
-Windows and Linux, and a published compatibility matrix for the GNOME Wayland
-reference session.
+### 3. Complete picker navigation and appearance
 
-## Next milestone
+- Match [selection behavior](docs/selection.md) for Tab traversal, arrows,
+  Ctrl+arrows, paging, Home/End and text editing, including Ctrl+Backspace
+  and undo. Support one to three adaptive rows (Alt+1–3), installed emoji
+  fonts (Alt+F), selected names (Alt+S) and brief change feedback.
+- Add global tone cycling (Alt+K), the result menu and Details (Alt+D or
+  Alt+Enter). Preview valid variants including mixed tones. A single variant
+  needs only Close. Consume **Use once** only after successful insertion or
+  copy. Preserve the family identity and global preference.
+- Keep letter mode free of placeholder, ordinary footer space and emoji
+  actions. Preserve error recovery, case, currency filtering and Alt+T.
 
-Continue desktop acceptance of profile-backed ranking, and add Linux settings
-and vocabulary controls. Keep the verified GNOME Wayland activation, insertion
-and explicit-copy behavior throughout the frontend work.
+**Pass when** deterministic grids with 1, 10, 11 and 31 results resize and
+navigate correctly. Retain selection across appearance changes. Check Cancel,
+failed and successful one-time choices, and Alt+S isolation in letter mode.
+
+### 4. Make personal vocabulary editable
+
+- Add a resizable GTK vocabulary window with multilingual target search,
+  alias creation, editing and deletion, Alt+A, **Teach this phrase** for empty
+  results, Alt+P and favorite reordering/removal. Use shared validation for
+  [alias conflicts](docs/search.md) and the ten-pin limit.
+- Add the [combination editor](docs/combinations.md) with ordered tiles,
+  explicit variants, add/remove/reorder and draft cancellation. Apply edits
+  through core operations and refresh affected results by stable ID.
+
+**Pass when** an alias, reordered pins and a combination survive restart.
+Reject 1 and 9 entries, accept 2 and 8. Editing retains the ID, tone changes
+leave exact payloads intact, and deletion clears dependent personalization.
+Verify a repeated combination counts as one result per successful action.
+
+### 5. Complete activation and portable profiles
+
+- Add shortcut capture, reset and conflict reporting. Map Win to Super,
+  reserve Alt+I and preserve extra GSettings accelerators such as F14.
+  Distinguish requested and active bindings. Test conflicts and rollback on
+  both Shell versions. Keep settings reachable if registration fails.
+- Use extension enablement for session startup and disablement for exit.
+  Explain these controls in Settings. Keep machine state outside the profile.
+- Export a portable [version 9 profile](docs/profile-format.md). Validate
+  imports in isolation, confirm replacement, check shortcut availability,
+  then commit through atomic save and backup. Restore previous bindings and
+  state on failed import. Never scan Windows directories on Linux.
+
+**Pass when** Windows → Linux → Windows preserves supported settings, exact
+sequences, IDs and learning. Test older profiles, corrupt input, future
+versions, backup recovery, unwritable storage and occupied shortcuts. Verify
+failed imports leave the working profile and shortcut intact.
+
+### 6. Verify and package
+
+- Run [Linux GCC and Clang builds and Windows checks](CONTRIBUTING.md) in CI.
+  Extend `tests/linux_catalog_test.py` and shared CTest suites alongside each
+  phase. Include Unicode boundaries, normalization and migration fixtures.
+  Use isolated XDG directories and Windows profiles for every test.
+- Keep interactive checks separate. On GNOME 46 and 50 record client version,
+  backend, exact received text, clipboard, focus return and recovery for GTK,
+  Qt, browsers and Electron. Test keyboard layouts, held modifiers, screen
+  readers, font fallback, mixed scaling and caret/pointer placement.
+- For XWayland verify explicit copy and manual paste. Keep direct insertion
+  listed as a gap until a reliable path passes the same receipt and clipboard
+  checks. Record unsupported clients and untested combinations separately.
+- Produce one reproducible Ubuntu package with the extension, compiled schemas,
+  picker, helper, catalog, phrases, licenses and dependency notices. Test clean
+  install, offline use, upgrade and removal with profile retention.
+
+**Release gate** Publish the results in the [compatibility matrix](#verification-results)
+and [release validation](docs/release-validation.md). Update the README feature
+gaps, setup instructions and user guide against verified behavior. Keep any
+remaining exceptions visible when describing parity.
