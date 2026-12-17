@@ -39,7 +39,7 @@ app.connect('activate', () => {
     });
     const window = new Adw.ApplicationWindow({
         application: app, title: 'SwashMoji', decorated: false, resizable: false,
-        // Override libadwaita's minimum; the visible rows determine the height.
+        // Override libadwaita's minimum; the grid reserves three rows even during a search.
         width_request: columns * cellSize + 10, height_request: 1,
         default_width: columns * cellSize + 10, default_height: 1,
     });
@@ -113,7 +113,7 @@ app.connect('activate', () => {
     list.set_max_columns(columns);
     list.set_min_columns(columns);
     const scroll = new Gtk.ScrolledWindow({
-        child: list, hscrollbar_policy: Gtk.PolicyType.NEVER,
+        child: list, min_content_height: cellSize * maxRows, hscrollbar_policy: Gtk.PolicyType.EXTERNAL,
         vscrollbar_policy: Gtk.PolicyType.EXTERNAL,
     });
     content.append(entry);
@@ -123,9 +123,6 @@ app.connect('activate', () => {
     });
     name.add_css_class('caption');
     content.append(name);
-    const empty = new Gtk.Label({label: 'No results', xalign: 0, visible: false});
-    content.append(empty);
-    empty.add_css_class('caption');
     const recovery = new Gtk.Box({spacing: 6, visible: false});
     const message = new Gtk.Label({wrap: true, xalign: 0, hexpand: true, max_width_chars: 1, visible: false});
     message.add_css_class('caption');
@@ -161,9 +158,9 @@ app.connect('activate', () => {
 
     function updateName() {
         const label = session?.mode === 'emoji' ? shown[selection.get_selected()]?.name : '';
-        name.set_label(label || '');
+        const empty = session?.mode === 'emoji' && !shown.length && !latestSearch && !searchFailure;
+        name.set_label(label || (empty ? 'No results' : ''));
         name.set_tooltip_text(label || null);
-        name.set_visible(Boolean(label));
     }
     selection.connect('notify::selected', updateName);
 
@@ -194,11 +191,15 @@ app.connect('activate', () => {
         sortNotice = '';
     }
 
-    function setResults(results, complete, preserveSelection = false) {
+    function setResults(results, preserveSelection = false) {
         const previous = preserveSelection ? shown[selection.get_selected()] : null;
         if (shown !== results) {
+            const changed = results.length !== shown.length || results.some((result, index) =>
+                result.text !== shown[index].text || result.name !== shown[index].name);
+            // Even identical glyphs need the latest query for learning.
             shown = results;
-            model.splice(0, model.get_n_items(), results.map(result => result.text));
+            if (changed)
+                model.splice(0, model.get_n_items(), results.map(result => result.text));
         }
         if (results.length > 0) {
             const index = previous ? results.findIndex(result =>
@@ -206,9 +207,6 @@ app.connect('activate', () => {
             selection.set_selected(Math.max(0, index));
             list.scroll_to(Math.max(0, index), 0, null);
         }
-        scroll.set_min_content_height(cellSize * Math.min(maxRows, Math.ceil(results.length / columns)));
-        scroll.set_visible(results.length > 0);
-        empty.set_visible(complete && results.length === 0 && session.mode === 'emoji');
         copy.set_sensitive(results.length > 0 && !pending);
         updateName();
     }
@@ -216,8 +214,8 @@ app.connect('activate', () => {
     function showSearchError() {
         if (!session)
             return;
-        setResults(noResults, true);
-        empty.set_visible(false);
+        latestSearch = wanted = null;
+        setResults(noResults);
         showMessage(searchFailure);
     }
 
@@ -299,12 +297,13 @@ app.connect('activate', () => {
                     if (validPayload(mode, text))
                         results.push({kind, id, text, name, query});
                 }
-                setResults(results, true, preserveSelection);
+                latestSearch = null;
+                setResults(results, preserveSelection);
             },
         };
         latestSearch = wanted = job;
-        if (!preserveSelection)
-            setResults(noResults, false);
+        // Keep the previous grid painted, but never act on a stale choice.
+        copy.set_sensitive(false);
         pump();
     }
 
@@ -382,6 +381,9 @@ app.connect('activate', () => {
             commands.push({line: `open	${mode}`, receive: updateProfileNotice});
         pending = false;
         insertionError = undefined;
+        name.set_visible(mode === 'emoji');
+        setResults(noResults);
+        name.set_label('');
         entry.set_sensitive(true);
         list.set_sensitive(true);
         copy.set_visible(false);
@@ -401,7 +403,7 @@ app.connect('activate', () => {
 
     function copySelection() {
         const result = shown[selection.get_selected()];
-        if (!session || pending || !result)
+        if (!session || pending || latestSearch || !result)
             return;
         const clipboard = window.get_clipboard();
         const provider = Gdk.ContentProvider.new_for_value(result.text);
@@ -425,7 +427,7 @@ app.connect('activate', () => {
 
     function activateSelection(keepOpen = false) {
         const choice = shown[selection.get_selected()];
-        if (!session || pending || !choice || insertionError)
+        if (!session || pending || latestSearch || !choice || insertionError)
             return;
         if (!service) {
             copySelection();
@@ -464,7 +466,7 @@ app.connect('activate', () => {
             });
     }
     function activateItem(position, keepOpen) {
-        if (pending || position >= shown.length)
+        if (pending || latestSearch || position >= shown.length)
             return;
         selection.set_selected(position);
         if (service)
@@ -514,7 +516,7 @@ app.connect('activate', () => {
         const step = shown.length > columns ? columns : 1;
         const movement = key === Gdk.KEY_Left ? -1 : key === Gdk.KEY_Right ? 1 :
             key === Gdk.KEY_Up ? -step : key === Gdk.KEY_Down ? step : 0;
-        if (editing && shown.length && movement && !(state & (Gdk.ModifierType.SHIFT_MASK |
+        if (editing && !latestSearch && shown.length && movement && !(state & (Gdk.ModifierType.SHIFT_MASK |
                 Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK))) {
             const index = Math.max(0, Math.min(shown.length - 1,
                 selection.get_selected() + movement));

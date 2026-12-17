@@ -25,7 +25,8 @@ Sign out and back into the Wayland session so GNOME discovers the extension,
 then run `gnome-extensions enable swashmoji@jovlang`. Use **Alt+E** to search
 emoji across the catalog's six languages. Use **Alt+I** to browse all letter
 variants, type a case-sensitive base letter to filter, or type `$` for
-currencies. The grid uses 32-pixel tiles and shows up to three rows before scrolling.
+currencies. The grid reserves three rows of 32-pixel tiles so the picker stays in place
+while you type, even when no results match.
 Arrow keys move the selection while search keeps focus. Emoji names appear
 beneath the grid for the selected result. Press **Enter** or click a result to insert and close.
 Press **Ctrl+Enter** or **Ctrl+click** a result to insert and return to the same query and selection.
@@ -362,3 +363,13 @@ failed imports leave the working profile and shortcut intact.
 and [release validation](docs/release-validation.md). Update the README feature
 gaps, setup instructions and user guide against verified behavior. Keep any
 remaining exceptions visible when describing parity.
+
+### Check typing and window stability
+
+After building the GNOME package, run the standalone GTK check with Xvfb and
+xdotool. It uses a temporary profile and checks focus and geometry in both modes.
+Use the Wayland fixture above to verify Shell focus and insertion separately.
+
+```sh
+timeout 30 xvfb-run -a dbus-run-session -- bash tests/linux_picker_typing.sh
+```
